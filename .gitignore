@@ -7,5 +7,4 @@ dist/
 *.log
 .turbo/
 coverage/
-packages/db/prisma/migrations/*/migration.sql
 *.tsbuildinfo
