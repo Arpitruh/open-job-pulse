@@ -5,8 +5,9 @@
   "scripts": {
     "dev": "ts-node-dev --respawn --transpile-only src/index.ts",
     "build": "tsc",
-    "start": "node dist/index.js",
-    "type-check": "tsc --noEmit"
+    "start": "ts-node --transpile-only src/index.ts",
+    "type-check": "tsc --noEmit",
+    "test": "node -r ts-node/register/transpile-only --test test/*.test.cjs"
   },
   "dependencies": {
     "@ojp/ai": "*",
@@ -16,7 +17,7 @@
     "@tiptap/extension-placeholder": "3.32.2",
     "@tiptap/react": "3.32.2",
     "@tiptap/starter-kit": "3.32.2",
-    "@xenova/transformers": "^1.4.3",
+
     "argon2": "0.45.2",
     "axios": "^1.7.2",
     "bullmq": "^5.12.0",
@@ -25,7 +26,7 @@
     "eslint-config-next": "0.2.4",
     "eslint-config-prettier": "6.15.0",
     "ioredis": "^5.4.1",
-    "next": "16.4.4",
+    "next": "16.4.6",
     "node-cron": "^4.6.0",
     "playwright": "^1.45.1",
     "resend": "^6.37.0",

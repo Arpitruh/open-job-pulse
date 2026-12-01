@@ -1,0 +1,18 @@
+# Runs the worker against the existing production-like Postgres and Redis.
+# Set DATABASE_URL, REDIS_URL, ENCRYPTION_SECRET, and optional provider settings
+# in .env before using this file. Never commit those credentials.
+services:
+  worker:
+    build:
+      context: .
+      dockerfile: apps/worker/Dockerfile
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      MODEL_CACHE_DIR: /app/.model_cache
+    restart: unless-stopped
+    stop_grace_period: 90s
+    volumes:
+      - model_cache:/app/.model_cache
+volumes:
+  model_cache:

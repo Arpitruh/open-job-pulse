@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { db } from "@ojp/db";
+import { queueProfileRematch } from "@/lib/discovery-queue";
 
 // Tech skill keywords for extraction
 const TECH_SKILLS = [
@@ -81,16 +82,22 @@ export async function POST(req: NextRequest) {
 
   const parsedSkills = extractSkills(rawText);
 
-  await db.userProfile.update({
-    where: { userId: session.user.id },
-    data: {
-      rawResumeText: rawText.slice(0, 50_000),
-      parsedSkills,
-    },
-  });
+  const profile = await db.$transaction(async tx => {
+    const saved = await tx.userProfile.update({
+      where: { userId: session.user.id },
+      data: {
+        rawResumeText: rawText.slice(0, 50_000),
+        parsedSkills,
+      },
+    });
 
+    await tx.$executeRaw`UPDATE user_profiles SET "profileVector384" = NULL, "profileVector1536" = NULL WHERE "userId" = ${session.user.id}`;
+    return saved;
+  });
+  const matchingQueued = await queueProfileRematch(session.user.id, profile.updatedAt);
   return NextResponse.json({
     success: true,
+    matchingQueued,
     parsedSkills,
     charCount: rawText.length,
   });

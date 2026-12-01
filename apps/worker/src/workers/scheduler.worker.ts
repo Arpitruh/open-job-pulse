@@ -1,5 +1,5 @@
 import cron, { type ScheduledTask } from "node-cron";
-import { ingestionQueue, aiQueue } from "@ojp/queue";
+import { ingestionQueue, aiQueue, matchingQueue } from "@ojp/queue";
 import { db } from "@ojp/db";
 
 // Keep exactly one cron task per scraper. Refreshes reconcile schedules rather
@@ -18,6 +18,11 @@ async function scheduleScrapers() {
   }
 
   for (const scraper of scrapers) {
+    // A newly configured source does not wait until the next scheduled cron tick.
+    if (!scraper.lastRunAt) await ingestionQueue.add("run-scraper", {
+      scraperConfigId: scraper.id, workspaceId: scraper.workspaceId,
+      adapterType: scraper.adapterType, sourceUrl: scraper.sourceUrl,
+    }, { jobId: `scraper-${scraper.id}-${Math.floor(Date.now() / 300000)}` });
     const schedule = scraper.cronSchedule ?? "0 */4 * * *";
     const previous = scraperTasks.get(scraper.id);
     if (previous?.schedule === schedule) continue;
@@ -39,7 +44,7 @@ async function scheduleScrapers() {
           workspaceId: current.workspaceId,
           adapterType: current.adapterType,
           sourceUrl: current.sourceUrl,
-        }, { jobId: `scheduled-${current.id}-${Date.now()}`, attempts: 3 });
+        }, { jobId: `scraper-${current.id}-${Math.floor(Date.now() / 300000)}`, attempts: 3 });
       } catch (error) {
         console.error(`[Scheduler] Failed to enqueue ${scraper.id}:`, error);
       }
@@ -118,13 +123,37 @@ cron.schedule("0 3 * * *", async () => {
 });
 
 // ── Reload scrapers every hour (picks up new ones added via UI) ───────────────
-cron.schedule("0 * * * *", async () => {
+cron.schedule("*/5 * * * *", async () => {
   console.log("[Scheduler] Reloading scraper schedules");
-  await scheduleScrapers();
+  await scheduleScrapers().catch(console.error);
 });
+
+// Bounded recovery of incomplete embedding/matching work after restarts or failed submissions.
+async function reconcileMatching() {
+  const bucket = Math.floor(Date.now() / 3600000);
+  const profiles = await db.$queryRaw<Array<{ userId: string; updatedAt: Date }>>`
+    SELECT "userId", "updatedAt" FROM user_profiles
+    WHERE "profileVector384" IS NULL AND "embeddingEngine" = 'LOCAL_MINILM'
+      AND (cardinality("targetTitles") > 0 OR cardinality("parsedSkills") > 0 OR coalesce("rawResumeText", '') <> '' OR coalesce(headline, '') <> '')
+    ORDER BY "updatedAt" DESC LIMIT 50
+  `;
+  for (const p of profiles) await matchingQueue.add("rematch-profile", {
+    profileUserId: p.userId, revision: p.updatedAt.toISOString(),
+  }, { jobId: `profile-recovery-${p.userId}-${bucket}` });
+  const listings = await db.$queryRaw<Array<{ id: string }>>`
+    SELECT id FROM job_listings WHERE "listingVector384" IS NULL AND NOT "isFlagged"
+    AND "discoveredAt" >= now() - interval '90 days' ORDER BY "discoveredAt" DESC LIMIT 100
+  `;
+  await matchingQueue.addBulk(listings.map(l => ({
+    name: "recover-listing", data: { jobListingId: l.id, refresh: true },
+    opts: { jobId: `listing-recovery-${l.id}-${bucket}` },
+  })));
+}
+cron.schedule("15 * * * *", () => { void reconcileMatching().catch(console.error); });
 
 // Start immediately
 scheduleScrapers().catch(console.error);
+reconcileMatching().catch(console.error);
 
 console.log("⏰ Scheduler started");
 

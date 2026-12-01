@@ -1,32 +1,28 @@
-import path from "path";
+import path from "node:path";
+import { EmbeddingModel, FlagEmbedding } from "fastembed";
 
-let pipeline: any = null;
+let pending: Promise<FlagEmbedding> | null = null;
+let retryAfter = 0;
 
 export async function loadLocalEmbedder() {
-  if (pipeline) return pipeline;
-
-  try {
-    const { pipeline: createPipeline } = await import("@xenova/transformers");
-    pipeline = await createPipeline(
-      "feature-extraction",
-      "Xenova/all-MiniLM-L6-v2",
-      { cache_dir: path.join(process.cwd(), ".model_cache") }
-    );
-    console.log("[Embeddings] Local MiniLM model loaded");
-    return pipeline;
-  } catch (err: any) {
-    console.error("[Embeddings] Failed to load local model:", err.message);
-    throw err;
+  if (!pending) {
+    if (Date.now() < retryAfter) throw new Error("Embedding model temporarily unavailable");
+    pending = FlagEmbedding.init({
+      model: EmbeddingModel.AllMiniLML6V2,
+      cacheDir: process.env.MODEL_CACHE_DIR || path.join(process.cwd(), ".model_cache"),
+    }).catch(error => {
+      retryAfter = Date.now() + 60_000;
+      pending = null;
+      throw error;
+    });
   }
+  return pending;
 }
 
 export async function embedLocal(text: string): Promise<number[]> {
-  const pipe = await loadLocalEmbedder();
-
-  const output = await pipe(text, {
-    pooling: "mean",
-    normalize: true,
-  });
-
-  return Array.from(output.data as Float32Array);
+  const model = await loadLocalEmbedder();
+  for await (const batch of model.embed([text], 1)) {
+    if (batch[0]) return Array.from(batch[0]);
+  }
+  throw new Error("Embedding model returned no vector");
 }

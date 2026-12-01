@@ -7,9 +7,9 @@ export interface RunScraperJob {
 }
 
 // ─── Matching Jobs ───────────────────────────────────────────────
-export interface MatchJobsJob {
-  jobListingId: string;
-}
+export type MatchJobsJob =
+  | { jobListingId: string; profileUserId?: string; refresh?: boolean }
+  | { profileUserId: string; jobListingId?: never; revision: string; cursor?: string };
 
 // ─── Dispatch Jobs ───────────────────────────────────────────────
 export interface SendTelegramJob {

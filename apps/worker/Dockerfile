@@ -1,4 +1,4 @@
-FROM node:20-slim AS base
+FROM node:24-slim AS base
 
 # Install system deps for native modules
 RUN apt-get update && apt-get install -y \
@@ -41,7 +41,7 @@ RUN cd packages/db && npx prisma generate
 RUN cd apps/worker && npx tsc
 
 # Runtime stage
-FROM node:20-slim AS runner
+FROM node:24-slim AS runner
 
 RUN apt-get update && apt-get install -y \
   curl \
@@ -52,12 +52,13 @@ WORKDIR /app
 # Copy built artifacts + node_modules
 COPY --from=base /app/node_modules ./node_modules
 COPY --from=base /app/packages ./packages
-COPY --from=base /app/apps/worker/dist ./apps/worker/dist
-COPY --from=base /app/apps/worker/package.json ./apps/worker/
+COPY --from=base /app/package.json /app/tsconfig.base.json ./
+COPY --from=base /app/apps/worker ./apps/worker
+
 
 # Model cache directory for ONNX
 RUN mkdir -p .model_cache
 
 ENV NODE_ENV=production
 
-CMD ["node", "apps/worker/dist/index.js"]
+CMD ["./node_modules/.bin/ts-node", "--transpile-only", "--project", "apps/worker/tsconfig.json", "apps/worker/src/index.ts"]

@@ -37,5 +37,7 @@ jobs:
         run: npm run build --workspace=@ojp/web
       - name: Type-check background worker
         run: npm run type-check --workspace=@ojp/worker
+      - name: Test crawler safety
+        run: npm run test --workspace=@ojp/worker
       - name: Build background worker
         run: npm run build --workspace=@ojp/worker

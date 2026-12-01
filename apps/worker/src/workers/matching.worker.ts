@@ -1,7 +1,8 @@
 import { Worker, type Job } from "bullmq";
-import { redisConnection, dispatchQueue } from "@ojp/queue";
+import { redisConnection, dispatchQueue, matchingQueue } from "@ojp/queue";
 import { db } from "@ojp/db";
 import type { MatchJobsJob } from "@ojp/queue";
+import { ensureListingVector, ensureProfileVector } from "../lib/vectors";
 
 // Hard constraint filters
 function passesHardFilters(
@@ -52,6 +53,7 @@ function matchesTargetTitles(
 
   for (const pattern of targetTitles) {
     const cleaned = pattern
+      .replace(/[.+^${}()|[\]\\]/g, "\\$&")
       .replace(/\*/g, ".*")
       .replace(/\?/g, ".")
       .toLowerCase();
@@ -73,19 +75,46 @@ function matchesTargetTitles(
 export const matchingWorker = new Worker(
   "matching",
   async (job: Job<MatchJobsJob>) => {
-    const { jobListingId } = job.data;
+    const { jobListingId, profileUserId } = job.data;
+    if ("revision" in job.data) {
+      const data = job.data;
+      const profile = await db.userProfile.findUnique({ where: { userId: data.profileUserId } });
+      if (!profile || profile.updatedAt.toISOString() !== data.revision) return;
+      await ensureProfileVector(profile);
+      const rows = await db.jobListing.findMany({
+        where: { isFlagged: false, discoveredAt: { gte: new Date(Date.now() - 90 * 86400000) } },
+        orderBy: { id: "asc" }, take: 100,
+        ...(data.cursor ? { cursor: { id: data.cursor }, skip: 1 } : {}),
+        select: { id: true },
+      });
+      await matchingQueue.addBulk(rows.map(row => ({
+        name: "match-profile-listing",
+        data: { jobListingId: row.id, profileUserId: data.profileUserId, refresh: true },
+        opts: { jobId: `rematch-${data.profileUserId}-${Date.parse(data.revision)}-${row.id}` },
+      })));
+      if (rows.length === 100) {
+        const cursor = rows[rows.length - 1]!.id;
+        await matchingQueue.add("rematch-profile", { ...data, cursor }, {
+          jobId: `profile-${data.profileUserId}-${Date.parse(data.revision)}-${cursor}`,
+        });
+      }
+      return;
+    }
 
     // Fetch the listing
+    if (!jobListingId) return;
     const listing = await db.jobListing.findUnique({
       where: { id: jobListingId },
     });
 
     if (!listing || listing.isFlagged) return;
+    await ensureListingVector(listing);
 
     // Include free accounts with no subscription record. Existing paid users
     // remain eligible only while their subscription is active or trialing.
     const users = await db.userProfile.findMany({
       where: {
+        ...(profileUserId ? { userId: profileUserId } : {}),
         user: {
           OR: [
             { subscription: null },
@@ -102,12 +131,16 @@ export const matchingWorker = new Worker(
       const existing = await db.jobMatch.findFirst({
         where: { userId: profile.userId, jobListingId },
       });
-      if (existing) continue;
+      if (existing && (!job.data.refresh || existing.status !== "DISCOVERED")) continue;
+      await ensureProfileVector(profile);
 
       // ── Stage 1: Hard filters ──────────────────────────────────────────
       const { passes, penalised } = passesHardFilters(listing, profile);
 
-      if (!passes) continue;
+      if (!passes) {
+        if (existing) await db.jobMatch.update({ where: { id: existing.id }, data: { similarityScore: 0, scoreBreakdown: { matched: [], penalised } } });
+        continue;
+      }
 
       // ── Stage 1b: Title matching ───────────────────────────────────────
       const { matches: titleMatches, matched: matchedTitles } =
@@ -158,6 +191,10 @@ export const matchingWorker = new Worker(
         similarityScore = semanticScore;
       }
       similarityScore = Math.max(0, Math.min(1, similarityScore + titleBoost));
+      if (existing) {
+        await db.jobMatch.update({ where: { id: existing.id }, data: { similarityScore, scoreBreakdown } });
+        continue;
+      }
       if (similarityScore < 0.15) continue;
 
       // ── Create match record ────────────────────────────────────────────
@@ -226,7 +263,7 @@ export const matchingWorker = new Worker(
   },
   {
     connection: redisConnection,
-    concurrency: 10,
+    concurrency: 2,
   },
 );
 

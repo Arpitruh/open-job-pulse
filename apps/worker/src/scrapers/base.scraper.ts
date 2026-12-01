@@ -2,6 +2,8 @@ import axios, { type AxiosInstance, type AxiosRequestConfig, type AxiosResponse 
 import { db } from "@ojp/db";
 import { checkRobots } from "./robots.checker";
 import crypto from "crypto";
+import { safeHttpConfig } from "../lib/safe-http";
+import { safePublicUrl } from "@ojp/queue/src/source-policy";
 import {
   detectWorkMode,
   parseSalary,
@@ -81,10 +83,11 @@ export abstract class BaseScraper {
   // ── Helpers available to adapters ─────────────────────────────────────────
 
   /** SHA-256 content hash used for de-duplication. */
-  protected computeHash(companyName: string, jobTitle: string, description: string): string {
+  protected computeHash(companyName: string, jobTitle: string, description: string, location = ""): string {
     const normalized = [
       companyName.toLowerCase().trim(),
       jobTitle.toLowerCase().trim(),
+      location.toLowerCase().trim(),
       description.replace(/\s+/g, " ").slice(0, 500).toLowerCase().trim(),
     ].join("|");
     return crypto.createHash("sha256").update(normalized).digest("hex");
@@ -133,7 +136,7 @@ export abstract class BaseScraper {
     for (let attempt = 1; ; attempt++) {
       await this.throttle();
       try {
-        return await this.http.request<T>(cfg);
+        return await this.http.request<T>({ ...cfg, ...safeHttpConfig(cfg.url ?? "") });
       } catch (err) {
         if (!axios.isAxiosError(err)) throw err;
         const status = err.response?.status;
@@ -187,13 +190,14 @@ export abstract class BaseScraper {
         result.errors++;
         continue;
       }
+      try { safePublicUrl(raw.applyUrl); } catch { result.errors++; continue; }
       const postedAt = toValidDate(raw.postedAt);
       if (postedAt && cutoff && postedAt.getTime() < cutoff) {
         result.stale++;
         continue;
       }
       const descriptionRaw = (raw.descriptionRaw ?? "").slice(0, DESCRIPTION_LIMIT);
-      const contentHash = this.computeHash(raw.companyName, raw.jobTitle, descriptionRaw);
+      const contentHash = this.computeHash(raw.companyName, raw.jobTitle, descriptionRaw, raw.locationRaw);
       if (seen.has(contentHash) || seen.has(raw.applyUrl)) {
         result.skipped++;
         continue;

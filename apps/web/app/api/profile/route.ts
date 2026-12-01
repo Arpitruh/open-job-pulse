@@ -3,15 +3,16 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { db } from "@ojp/db";
 import { z } from "zod";
+import { queueProfileRematch } from "@/lib/discovery-queue";
 
 const UpdateSchema = z.object({
   fullName: z.string().min(1).max(100),
   headline: z.string().max(200).optional(),
   minimumSalary: z.number().int().min(0).optional().nullable(),
   preferredMode: z.enum(["REMOTE", "HYBRID", "ON_SITE"]),
-  parsedSkills: z.array(z.string()).default([]),
-  targetTitles: z.array(z.string()).default([]),
-  excludedTerms: z.array(z.string()).default([]),
+  parsedSkills: z.array(z.string().trim().min(1).max(100)).max(100).default([]),
+  targetTitles: z.array(z.string().trim().min(1).max(100)).max(100).default([]),
+  excludedTerms: z.array(z.string().trim().min(1).max(100)).max(100).default([]),
 });
 
 export async function PUT(req: NextRequest) {
@@ -27,28 +28,33 @@ export async function PUT(req: NextRequest) {
     return NextResponse.json({ error: "Invalid input" }, { status: 400 });
   }
 
-  await db.userProfile.upsert({
-    where: { userId: session.user.id },
-    update: {
-      fullName: body.fullName,
-      headline: body.headline,
-      minimumSalary: body.minimumSalary,
-      preferredMode: body.preferredMode,
-      parsedSkills: body.parsedSkills,
-      targetTitles: body.targetTitles,
-      excludedTerms: body.excludedTerms,
-    },
-    create: {
-      userId: session.user.id,
-      fullName: body.fullName,
-      headline: body.headline,
-      minimumSalary: body.minimumSalary,
-      preferredMode: body.preferredMode,
-      parsedSkills: body.parsedSkills,
-      targetTitles: body.targetTitles,
-      excludedTerms: body.excludedTerms,
-    },
-  });
+  const profile = await db.$transaction(async tx => {
+    const saved = await tx.userProfile.upsert({
+      where: { userId: session.user.id },
+      update: {
+        fullName: body.fullName,
+        headline: body.headline,
+        minimumSalary: body.minimumSalary,
+        preferredMode: body.preferredMode,
+        parsedSkills: body.parsedSkills,
+        targetTitles: body.targetTitles,
+        excludedTerms: body.excludedTerms,
+      },
+      create: {
+        userId: session.user.id,
+        fullName: body.fullName,
+        headline: body.headline,
+        minimumSalary: body.minimumSalary,
+        preferredMode: body.preferredMode,
+        parsedSkills: body.parsedSkills,
+        targetTitles: body.targetTitles,
+        excludedTerms: body.excludedTerms,
+      },
+    });
 
-  return NextResponse.json({ success: true });
+    await tx.$executeRaw`UPDATE user_profiles SET "profileVector384" = NULL, "profileVector1536" = NULL WHERE "userId" = ${session.user.id}`;
+    return saved;
+  });
+  const matchingQueued = await queueProfileRematch(session.user.id, profile.updatedAt);
+  return NextResponse.json({ success: true, matchingQueued });
 }

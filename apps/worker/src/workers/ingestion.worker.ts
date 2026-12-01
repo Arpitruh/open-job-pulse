@@ -1,6 +1,7 @@
 import { Worker, type Job } from "bullmq";
 import { redisConnection, matchingQueue } from "@ojp/queue";
 import { db } from "@ojp/db";
+import { validateSource } from "@ojp/queue/src/source-policy";
 import { GreenhouseScraper } from "../scrapers/greenhouse.scraper";
 import { LeverScraper } from "../scrapers/lever.scraper";
 import { RssScraper } from "../scrapers/rss.scraper";
@@ -55,6 +56,7 @@ export const ingestionWorker = new Worker(
     });
 
     try {
+      validateSource(scraperConfig.adapterType, scraperConfig.sourceUrl);
       const scraper = buildScraper({
         scraperConfigId,
         label: scraperConfig.label,

@@ -32,6 +32,11 @@ interface Props {
   workspaceId: string | null;
 }
 
+const SUGGESTED_SOURCES = [
+  { label: "Stripe", adapterType: "GREENHOUSE", sourceUrl: "https://boards-api.greenhouse.io/v1/boards/stripe/jobs" },
+  { label: "Cloudflare", adapterType: "GREENHOUSE", sourceUrl: "https://boards-api.greenhouse.io/v1/boards/cloudflare/jobs" },
+];
+
 const ADAPTER_TYPES = [
   { value: "GREENHOUSE", label: "Greenhouse" },
   { value: "LEVER", label: "Lever" },
@@ -50,6 +55,7 @@ export default function ScraperSettings({ scrapers, workspaceId }: Props) {
   const router = useRouter();
   const [adding, setAdding] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [running, setRunning] = useState<string | null>(null);
   const [form, setForm] = useState({
     label: "",
     adapterType: "GREENHOUSE",
@@ -57,7 +63,7 @@ export default function ScraperSettings({ scrapers, workspaceId }: Props) {
     cronSchedule: "0 */4 * * *",
   });
 
-  async function handleAdd() {
+  async function handleAdd(source = form) {
     if (!workspaceId) {
       toast.error("No workspace found");
       return;
@@ -67,14 +73,14 @@ export default function ScraperSettings({ scrapers, workspaceId }: Props) {
       const res = await fetch("/api/scrapers", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...form, workspaceId }),
+        body: JSON.stringify({ ...source, workspaceId }),
       });
       const data = await res.json();
       if (!res.ok) {
         toast.error(data.error ?? "Failed to add scraper");
         return;
       }
-      toast.success("Scraper added");
+      toast.success(data.queued ? "Source added and queued" : "Source saved; worker will pick it up when available");
       setAdding(false);
       setForm({
         label: "",
@@ -88,6 +94,18 @@ export default function ScraperSettings({ scrapers, workspaceId }: Props) {
     } finally {
       setSaving(false);
     }
+  }
+
+  async function handleRun(id: string) {
+    setRunning(id);
+    try {
+      const res = await fetch("/api/scrapers", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }) });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Worker or queue unavailable");
+      toast.success("Scrape queued. Refresh to see progress.");
+      router.refresh();
+    } catch (error) { toast.error(error instanceof Error ? error.message : "Could not queue source"); }
+    finally { setRunning(null); }
   }
 
   async function handleDelete(id: string) {
@@ -179,15 +197,15 @@ export default function ScraperSettings({ scrapers, workspaceId }: Props) {
               }
               className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white"
             >
-              <option value="0 */1 * * *">Every hour</option>
+              <option value="0 */2 * * *">Every 2 hours</option>
               <option value="0 */4 * * *">Every 4 hours</option>
-              <option value="0 */8 * * *">Every 8 hours</option>
+              <option value="0 */12 * * *">Every 12 hours</option>
               <option value="0 8 * * *">Daily at 8am</option>
             </select>
           </div>
           <div className="flex gap-3">
             <button
-              onClick={handleAdd}
+              onClick={() => handleAdd()}
               disabled={saving || !form.label || !form.sourceUrl}
               className="flex-1 flex items-center justify-center gap-2 bg-blue-600 text-white rounded-lg py-2.5 text-sm font-medium hover:bg-blue-700 transition-colors disabled:opacity-60"
             >
@@ -204,6 +222,19 @@ export default function ScraperSettings({ scrapers, workspaceId }: Props) {
         </div>
       )}
 
+      <section className="bg-white rounded-xl border border-gray-200 p-4 space-y-3">
+        <h2 className="font-semibold text-gray-900 text-sm">Suggested job sources</h2>
+        <p className="text-xs text-gray-500">Add official public career boards. New listings are queued for matching with your profile.</p>
+        <div className="grid gap-2 sm:grid-cols-2">
+          {SUGGESTED_SOURCES.map(source => (
+            <button key={source.sourceUrl} disabled={saving || !workspaceId || scrapers.some(s => s.sourceUrl === source.sourceUrl)}
+              onClick={() => handleAdd({ ...source, cronSchedule: "0 */4 * * *" })}
+              className="border border-gray-200 rounded-lg px-3 py-2 text-left text-sm text-blue-700 disabled:opacity-50 hover:bg-blue-50">
+              + {source.label}
+            </button>
+          ))}
+        </div>
+      </section>
       {/* Scraper list */}
       {scrapers.length === 0 ? (
         <div className="bg-white rounded-xl border border-gray-200 flex flex-col items-center justify-center py-16 text-center">
@@ -258,7 +289,12 @@ export default function ScraperSettings({ scrapers, workspaceId }: Props) {
                     <span>{s.jobsIngested.toLocaleString()} jobs ingested</span>
                   </div>
                 </div>
+                <button disabled={!s.enabled || running === s.id} onClick={() => handleRun(s.id)}
+                  className="text-xs font-medium text-blue-600 border rounded-lg px-2 py-1.5 disabled:opacity-50">
+                  {running === s.id ? "Queuing…" : "Run now"}
+                </button>
                 <button
+                  aria-label={`Delete ${s.label}`}
                   onClick={() => handleDelete(s.id)}
                   className="p-1.5 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition-colors flex-shrink-0"
                 >
