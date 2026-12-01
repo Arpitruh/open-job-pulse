@@ -1,5 +1,6 @@
 /** Explicitly opted-in Vercel QA-only smoke; never executes on a production DB. */
 import assert from "node:assert/strict";
+import { withinTime } from "./lib/within-time";
 
 async function main() {
   const url = new URL(process.env.DATABASE_URL || "");
@@ -62,14 +63,21 @@ async function main() {
       await Promise.race([ensureListingVector(listing), new Promise<void>(resolve => { timer = setTimeout(resolve, 45_000); })]);
     } catch { console.warn("[QA Discovery] Native embedding runtime unavailable"); } finally { if (timer) clearTimeout(timer); }
     const [vector] = await db.$queryRaw<Array<{ dimensions: number | null }>>`SELECT vector_dims("listingVector384") AS dimensions FROM job_listings WHERE id = ${listing.id}`;
-    const pending = await matchingQueue.getJobCountByTypes("waiting", "delayed", "prioritized");
+    let pending: number | null = null;
+    try {
+      const { reconcileListings } = await import("./lib/batch-maintenance");
+      await withinTime(reconcileListings(), 8000, "Matching recovery unavailable");
+      pending = await withinTime(matchingQueue.getJobCountByTypes("waiting", "delayed", "prioritized"), 5000, "Matching queue unavailable");
+    } catch { console.warn("[QA Discovery] Redis handoff not verified; persisted listings remain recoverable"); }
     console.log("[QA Discovery] Result", JSON.stringify({
       source: chosen.label, publicListings: firstCount,
       afterRepeat: await db.jobListing.count({ where: { ownerUserId: null } }), duplicateUrls: duplicateUrls.length,
       queuedMatches: pending, semanticVectorDimensions: vector?.dimensions ?? null,
     }));
   } finally {
-    await Promise.allSettled([ingestionQueue.close(), matchingQueue.close(), dispatchQueue.close(), aiQueue.close(), schedulerQueue.close(), db.$disconnect()]);
+    try {
+      await withinTime(Promise.allSettled([ingestionQueue.close(), matchingQueue.close(), dispatchQueue.close(), aiQueue.close(), schedulerQueue.close(), db.$disconnect()]), 5000, "QA cleanup deadline");
+    } catch { console.warn("[QA Discovery] Cleanup deadline reached"); }
     redisConnection.disconnect();
   }
 }

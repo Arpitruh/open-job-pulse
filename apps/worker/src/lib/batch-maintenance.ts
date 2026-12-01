@@ -13,6 +13,11 @@ export async function reconcileMatching() {
   for (const p of profiles) await matchingQueue.add("rematch-profile", {
     profileUserId: p.userId, revision: p.updatedAt.toISOString(),
   }, { jobId: `profile-recovery-${p.userId}-${bucket}` });
+  await reconcileListings();
+}
+
+export async function reconcileListings() {
+  const bucket = Math.floor(Date.now() / 3600000);
   const listings = await db.$queryRaw<Array<{ id: string }>>`
     SELECT id FROM job_listings WHERE "listingVector384" IS NULL AND NOT "isFlagged"
     AND ("lastSeenAt" >= now() - interval '30 days' OR "ownerUserId" IS NOT NULL) ORDER BY "discoveredAt" DESC LIMIT 100

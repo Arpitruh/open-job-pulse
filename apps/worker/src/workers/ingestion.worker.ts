@@ -9,6 +9,7 @@ import { AshbyScraper } from "../scrapers/ashby.scraper";
 import { WorkdayScraper } from "../scrapers/workday.scraper";
 import { RobotsDisallowedError } from "../scrapers/robots.checker";
 import type { RunScraperJob } from "@ojp/queue";
+import { withinTime } from "../lib/within-time";
 
 function buildScraper(config: any) {
   const scraperConfig = {
@@ -82,18 +83,26 @@ export async function processIngestionJob(job: Pick<Job<RunScraperJob>, "data">)
         },
       });
 
-      // Only enqueue listings saved by THIS scraper run. A time-window query
-      // can accidentally dispatch listings ingested by concurrent sources.
-      for (const jobListingId of listingIds) {
-        await matchingQueue.add(
-          "match-jobs",
-          { jobListingId },
-          { jobId: `match-${jobListingId}`, attempts: 3 }
-        );
+      // DB ingestion is already committed. Bounded bulk writes avoid hundreds of
+      // network round trips and do not mark a successful scrape as failed if Redis
+      // is unavailable. Reconciliation recovers unqueued listing vectors later.
+      let queued = 0;
+      for (let i = 0; i < listingIds.length; i += 100) {
+        const batch = listingIds.slice(i, i + 100);
+        try {
+          await withinTime(matchingQueue.addBulk(batch.map(jobListingId => ({
+            name: "match-jobs", data: { jobListingId },
+            opts: { jobId: `match-${jobListingId}`, attempts: 3 },
+          }))), 10_000, "Matching queue unavailable");
+          queued += batch.length;
+        } catch {
+          console.warn(`[Ingestion] Matching queued ${queued}/${listingIds.length}; remainder will be recovered.`);
+          break;
+        }
       }
 
       console.log(
-        `[Ingestion] ${scraperConfig.label}: +${ingested} listings, ${skipped} dupes, ${stale} stale, ${errors} errors`
+        `[Ingestion] ${scraperConfig.label}: +${ingested} listings, ${skipped} dupes, ${stale} stale, ${errors} errors, ${queued}/${listingIds.length} matching jobs submitted`
       );
     } catch (err: any) {
       const isBotBlocked = err instanceof RobotsDisallowedError;

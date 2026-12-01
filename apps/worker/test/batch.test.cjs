@@ -26,3 +26,9 @@ test("invalid or incomplete batch report is not displayed as a healthy run", () 
   const report = { status: "drained", startedAt: "2026-12-01T08:00:00Z", finishedAt: "2026-12-01T08:01:00Z", scheduled: 2, completed: 8, failed: 0, remaining: 0 };
   assert.deepEqual(parseBatchReport(JSON.stringify(report)), report);
 });
+
+test("queue operations are bounded even when infrastructure never responds", async () => {
+  const { withinTime } = require("../src/lib/within-time.ts");
+  assert.equal(await withinTime(Promise.resolve(42), 100, "timeout"), 42);
+  await assert.rejects(withinTime(new Promise(() => {}), 5, "queue timeout"), /queue timeout/);
+});
