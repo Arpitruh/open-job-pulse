@@ -23,7 +23,7 @@ I wanted to spend less time checking job boards and sorting through unrelated li
 ## ✨ Features
 
 ### 🔍 Intelligent Job Discovery & Matching
-- **Multi-Source Ingestion:** Native adapters for Greenhouse, Lever, and arbitrary RSS/Atom feeds.
+- **Multi-Source Ingestion:** Native adapters for Greenhouse, Lever, Workday career sites, and arbitrary RSS/Atom feeds.
 - **SHA-256 Content Deduplication:** Fingerprints normalized `(company + title + location)` payloads so you never see cross-posted roles twice.
 - **Two-Stage Matching Engine:**
   - *Stage 1 (Deterministic — Microseconds):* Eliminates ~80% of mismatches via hard constraints (minimum salary, remote/hybrid/on-site policy, excluded keywords like `C2C` or `clearance`).
@@ -228,11 +228,12 @@ export class MyCustomScraper extends BaseScraper {
   }
 
   async fetch(): Promise<RawJobListing[]> {
-    // Built-in exponential backoff & rate-limit handling via this.withRetry()
-    const res = await this.withRetry(() =>
-      this.http.get("[https://myjobboard.com/api/v1/jobs](https://myjobboard.com/api/v1/jobs)")
-    );
-    return res.data.jobs.map((job: unknown) => this.normalize(job));
+    // this.request() is rate-limited (requestsPerMin / delayMs) and retries
+    // network errors, 429 and 5xx with backoff, honouring Retry-After.
+    const res = await this.request<{ jobs: any[] }>({
+      url: "https://myjobboard.com/api/v1/jobs",
+    });
+    return res.data.jobs.map((job) => this.normalize(job));
   }
 
   normalize(job: any): RawJobListing {
@@ -241,13 +242,18 @@ export class MyCustomScraper extends BaseScraper {
       companyName: job.company,
       jobTitle: job.title,
       locationRaw: job.location,
-      workMode: this.detectWorkMode(job.location), // Auto-classifies REMOTE | HYBRID | ON_SITE
+      workMode: this.detectWorkMode(job.location, job.description), // REMOTE | HYBRID | ON_SITE
       applyUrl: job.url,
-      descriptionRaw: job.description,
+      descriptionRaw: htmlToText(job.description), // from ./text.utils
+      postedAt: toValidDate(job.published_at),
     };
   }
 }
 ```
+
+`BaseScraper.run()` handles robots.txt, de-duplication (content hash + apply URL), skipping postings older than `SCRAPER_MAX_AGE_DAYS` (default 60), and saving. Register the adapter in `apps/worker/src/workers/ingestion.worker.ts`.
+
+**Workday sources:** paste the careers page URL, e.g. `https://zeissgroup.wd3.myworkdayjobs.com/External`. Add `?q=frontend` to search, or copy the URL of a filtered careers page — its filter params (`locations`, `jobFamilyGroup`, …) are passed through as Workday facets.
 
 ---
 

@@ -21,9 +21,10 @@ export async function isAllowed(url: string, userAgent = "*"): Promise<boolean> 
     if (!cached || cached.expires < now) {
       const res = await axios.get(robotsUrl, {
         timeout: 5000,
+        responseType: "text",
         validateStatus: () => true,
       });
-      const text = res.status === 200 ? res.data : "";
+      const text = res.status === 200 && typeof res.data === "string" ? res.data : "";
       const robots = robotsParser(robotsUrl, text);
       cached = { robots, expires: now + TTL };
       cache.set(origin, cached);
@@ -36,7 +37,7 @@ export async function isAllowed(url: string, userAgent = "*"): Promise<boolean> 
   }
 }
 
-export async function checkRobots(url: string): Promise<void> {
-  const allowed = await isAllowed(url);
+export async function checkRobots(url: string, userAgent = "*"): Promise<void> {
+  const allowed = await isAllowed(url, userAgent);
   if (!allowed) throw new RobotsDisallowedError(url);
-}
+}
