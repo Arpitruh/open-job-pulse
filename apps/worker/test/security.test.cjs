@@ -1,6 +1,6 @@
 const {test}=require("node:test");
 const assert=require("node:assert/strict");
-const {bucketKey,sessionIsCurrent,envelopeError,apiPolicy,clientSubject}=require("../../web/lib/api-security.ts");
+const {bucketKey,sessionIsCurrent,envelopeError,apiPolicy,clientSubject,requestOrigin}=require("../../web/lib/api-security.ts");
 const origin="https://qa.example.test";
 test("request envelope rejects cross-origin writes and oversized or invalid bodies",()=>{
  const check=(headers,path="/api/planner",method="POST")=>envelopeError(method,path,origin,new Headers(headers));
@@ -42,4 +42,11 @@ test("untrusted forwarded IP is ignored",()=>{
  process.env.VERCEL="1";assert.equal(clientSubject(new Headers({"x-vercel-forwarded-for":"1.2.3.4"})),"1.2.3.4");
  assert.equal(clientSubject(new Headers({"x-vercel-forwarded-for":"1.2.3.4, 5.6.7.8"})),"unknown");
  }finally{if(old===undefined)delete process.env.VERCEL;else process.env.VERCEL=old;}
+});
+
+test("same-origin browser writes follow the request Host, not the internal Next URL",()=>{
+ const headers=new Headers({host:"127.0.0.1:3782",origin:"http://127.0.0.1:3782"});
+ const target=requestOrigin(new URL("http://localhost:3782"),headers);
+ assert.equal(target,"http://127.0.0.1:3782");
+ assert.equal(envelopeError("POST","/api/auth/register",target,headers),null);
 });

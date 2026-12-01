@@ -1,6 +1,6 @@
 import { getToken } from "next-auth/jwt";
 import { NextRequest, NextResponse } from "next/server";
-import { apiPolicy, clientSubject, consumeLimit, envelopeError } from "@/lib/api-security";
+import { apiPolicy, clientSubject, consumeLimit, envelopeError, requestOrigin } from "@/lib/api-security";
 
 export async function proxy(req: NextRequest) {
   const raw = await getToken({ req, secret: process.env.NEXTAUTH_SECRET });
@@ -10,7 +10,7 @@ export async function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl;
 
   if (pathname.startsWith("/api/")) {
-    const invalid = envelopeError(req.method, pathname, req.nextUrl.origin, req.headers);
+    const invalid = envelopeError(req.method, pathname, requestOrigin(req.nextUrl, req.headers), req.headers);
     if (invalid) return NextResponse.json({ error: invalid === 403 ? "Request origin rejected" : "Request too large" }, { status: invalid });
     const policy = apiPolicy(pathname, req.method);
     if (policy && (policy.public || token?.id)) {

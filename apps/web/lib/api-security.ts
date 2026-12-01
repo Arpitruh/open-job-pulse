@@ -33,6 +33,17 @@ export function sessionIsCurrent(version: unknown, current: number) {
   return typeof version === "number" && version === current;
 }
 
+// Next's internal URL may use a different hostname (localhost or a deployment
+// hostname). Browser Origin must match the actual HTTP Host instead.
+export function requestOrigin(url: URL, headers: Pick<Headers, "get">) {
+  const host = headers.get("host");
+  if (!host || /[\s/@\\?#,]/.test(host)) return url.origin;
+  try {
+    const protocol = process.env.VERCEL === "1" ? "https:" : url.protocol;
+    return new URL(protocol + "//" + host).origin;
+  } catch { return url.origin; }
+}
+
 export function envelopeError(method: string, path: string, target: string, headers: Pick<Headers, "get">): number | null {
   if (["GET", "HEAD", "OPTIONS"].includes(method)) return null;
   if (path === "/api/webhooks/stripe" || /^\/api\/auth\/(callback|signin|signout)(\/|$)/.test(path)) return null;
