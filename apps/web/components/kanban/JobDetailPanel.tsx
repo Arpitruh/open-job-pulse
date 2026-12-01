@@ -4,6 +4,8 @@ import { storedFit } from "@ojp/queue/src/job-fit";
 import { FitEvidence } from "@/components/discovery/FitEvidence";
 import { salaryLabel } from "@ojp/queue/src/job-metadata";
 
+import Link from "next/link";
+import { timelineLabel } from "@/lib/application-planner-shared";
 import { useState, useRef, useEffect } from "react";
 import {
   X,
@@ -281,6 +283,7 @@ async function handleGenerateCoverLetter() {
               )}
 
               {match.appliedAt && <p className="text-xs text-gray-600">First marked applied: {format(new Date(match.appliedAt), "MMM d, yyyy")}</p>}
+              <Link href={`/planner?match=${encodeURIComponent(match.id)}`} className="inline-flex items-center gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-sm font-medium text-blue-700"><Calendar size={16}/> Schedule interview, deadline or follow-up</Link>
               {/* Job description */}
               <div>
                 <h3 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">
@@ -421,8 +424,9 @@ async function handleGenerateCoverLetter() {
           {activeTab === "activity" && (
             <div className="p-6">
               <h3 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-4">
-                Activity Log
+                Application Timeline
               </h3>
+              <Link href={`/planner?match=${encodeURIComponent(match.id)}`} className="text-sm text-blue-700 font-medium mb-3 inline-block">View planner and recent activity →</Link>
               {match.activityLog.length === 0 ? (
                 <p className="text-sm text-gray-400 text-center py-8">
                   No activity yet
@@ -436,21 +440,7 @@ async function handleGenerateCoverLetter() {
                     >
                       <div className="w-2 h-2 rounded-full bg-blue-400 mt-1.5 flex-shrink-0" />
                       <div className="flex-1">
-                        {entry.type === "status_change" && (
-                          <p className="text-gray-700">
-                            Moved from{" "}
-                            <span className="font-medium">
-                              {entry.payload.from?.replace("_", " ")}
-                            </span>{" "}
-                            to{" "}
-                            <span className="font-medium">
-                              {entry.payload.to?.replace("_", " ")}
-                            </span>
-                          </p>
-                        )}
-                        {entry.type === "note_added" && (
-                          <p className="text-gray-700">Note updated</p>
-                        )}
+                        <p className="text-gray-700">{timelineLabel(entry.type,entry.payload)}</p>
                         <p className="text-xs text-gray-400 mt-0.5">
                           {format(
                             new Date(entry.createdAt),

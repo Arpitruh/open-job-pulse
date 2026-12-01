@@ -8,7 +8,7 @@ import JobDetailPanel from "./JobDetailPanel";
 import { useKanban, type JobMatch, type MatchStatus } from "@/hooks/useKanban";
 import { useSSE } from "@/hooks/useSSE";
 import { trackerMatchesQuery, STATUS_LABELS } from "@/lib/tracker";
-import { Filter, RefreshCw, Search, Plus } from "lucide-react";
+import { Filter, RefreshCw, Search, Plus, CalendarDays } from "lucide-react";
 
 const COLUMNS: { status: MatchStatus; color: string }[] = [
   { status: "DISCOVERED", color: "bg-blue-400" },
@@ -86,6 +86,7 @@ export default function Board({ initialMatches, initialSelectedId, hasAiKey, cre
             className="inline-flex items-center gap-1.5 border border-gray-200 rounded-lg bg-white px-3 py-2 text-sm text-gray-700 disabled:opacity-50">
             <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? "animate-spin" : ""}`} /> Refresh
           </button>
+          <Link href="/planner" className="inline-flex items-center gap-1.5 border border-blue-200 rounded-lg bg-blue-50 px-3 py-2 text-sm text-blue-700"><CalendarDays size={16}/> Planner</Link>
           <Link href="/discover" className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-2 text-sm text-white font-medium hover:bg-blue-700"><Plus size={16} /> Discover jobs</Link>
         </div>
       </div>

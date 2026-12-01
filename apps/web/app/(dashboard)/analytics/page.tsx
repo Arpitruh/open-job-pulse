@@ -3,6 +3,9 @@ import { redirect } from "next/navigation";
 import Link from "next/link";
 import { authOptions } from "@/lib/auth";
 import { db } from "@ojp/db";
+import { trackerWhere } from "@/lib/tracker";
+import { eventWhere, reminderWhere } from "@/lib/application-planner";
+import { historicalStageWhere, ratio } from "@/lib/application-analytics";
 import { fitLabel } from "@ojp/queue/src/job-fit";
 
 const stages = [
@@ -24,18 +27,20 @@ export default async function AnalyticsPage() {
 
   // Every query is scoped to the current session. Never expose global job data.
   const userId = session.user.id;
-  const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
-  const [grouped, total, recentCount, score, recent] = await Promise.all([
+  const now = new Date();
+  const since = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+  const scope=trackerWhere(userId);
+  const [grouped, total, recentCount, score, recent, applied, interviewed, offered, interviewsAmongApplied, offersAmongInterviews, recentlyApplied, dueReminders, eventGroups] = await Promise.all([
     db.jobMatch.groupBy({
       by: ["status"],
-      where: { userId },
+      where: scope,
       _count: { _all: true },
     }),
-    db.jobMatch.count({ where: { userId } }),
-    db.jobMatch.count({ where: { userId, createdAt: { gte: since } } }),
-    db.$queryRaw<Array<{ average: number | null }>>`SELECT AVG("similarityScore")::double precision AS average FROM job_matches WHERE "userId" = ${userId} AND COALESCE("scoreBreakdown"->>'unscored', 'false') <> 'true' AND COALESCE("scoreBreakdown"->>'blocked', 'false') <> 'true'`,
+    db.jobMatch.count({ where: scope }),
+    db.jobMatch.count({ where: { ...scope, createdAt: { gte: since } } }),
+    db.$queryRaw<Array<{ average: number | null }>>`SELECT AVG(m."similarityScore")::double precision AS average FROM job_matches m JOIN job_listings j ON j.id=m."jobListingId" WHERE m."userId" = ${userId} AND (j."ownerUserId" IS NULL OR j."ownerUserId"=${userId}) AND COALESCE(m."scoreBreakdown"->>'unscored', 'false') <> 'true' AND COALESCE(m."scoreBreakdown"->>'blocked', 'false') <> 'true'`,
     db.jobMatch.findMany({
-      where: { userId },
+      where: scope,
       orderBy: { updatedAt: "desc" },
       take: 6,
       select: {
@@ -46,12 +51,23 @@ export default async function AnalyticsPage() {
         jobListing: { select: { jobTitle: true, companyName: true } },
       },
     }),
+    db.jobMatch.count({where:historicalStageWhere(userId,"APPLIED")}),
+    db.jobMatch.count({where:historicalStageWhere(userId,"INTERVIEWING")}),
+    db.jobMatch.count({where:historicalStageWhere(userId,"OFFER_RECEIVED")}),
+    db.jobMatch.count({where:historicalStageWhere(userId,"APPLIED","INTERVIEWING")}),
+    db.jobMatch.count({where:historicalStageWhere(userId,"INTERVIEWING","OFFER_RECEIVED")}),
+    db.jobMatch.count({where:{...scope,appliedAt:{gte:since,lte:now}}}),
+    db.applicationEvent.count({where:reminderWhere(userId,now)}),
+    db.applicationEvent.groupBy({by:["kind","status"],where:eventWhere(userId),_count:{_all:true}}),
   ]);
 
   const counts = new Map(grouped.map((item) => [item.status, item._count._all]));
   const progressed = (counts.get("APPLIED") ?? 0) +
     (counts.get("INTERVIEWING") ?? 0) + (counts.get("OFFER_RECEIVED") ?? 0);
   const avgScore = score[0]?.average ?? null;
+  const eventCount=(kind:string,status:string)=>eventGroups.find(e=>e.kind===kind&&e.status===status)?._count._all??0;
+  const interviewRate=ratio(interviewsAmongApplied,applied),offerRate=ratio(offersAmongInterviews,interviewed);
+
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
@@ -76,6 +92,16 @@ export default async function AnalyticsPage() {
         ))}
       </div>
 
+      <section className="rounded-xl border border-gray-200 bg-white p-5 space-y-4">
+        <div><h2 className="font-semibold text-gray-900">Recorded application progression</h2><p className="text-xs text-gray-500 mt-1">Unique tracked jobs with recorded stage history, including rejected and archived applications. Skipped or unrecorded stages are not assumed.</p></div>
+        <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">{[
+          {label:"Ever marked applied",value:applied}, {label:"Ever marked interviewing",value:interviewed}, {label:"Ever marked offer received",value:offered},{label:"First applied in 30 days",value:recentlyApplied},
+        ].map(item=><div key={item.label} className="rounded-lg bg-gray-50 p-3"><p className="text-xs text-gray-500">{item.label}</p><p className="text-2xl font-bold text-gray-900">{item.value}</p></div>)}</div>
+        <div className="grid sm:grid-cols-2 gap-3 text-sm"><div className="rounded-lg border p-3"><p className="text-gray-600">Recorded interviews among applied</p><p className="text-xl font-bold text-blue-700">{interviewRate===null?"—":interviewRate+"%"}</p><span className="text-xs text-gray-500">{interviewsAmongApplied} of {applied} recorded applications</span></div><div className="rounded-lg border p-3"><p className="text-gray-600">Recorded offers among interviewing</p><p className="text-xl font-bold text-blue-700">{offerRate===null?"—":offerRate+"%"}</p><span className="text-xs text-gray-500">{offersAmongInterviews} of {interviewed} recorded interviewing jobs</span></div></div>
+      </section>
+      <section className="rounded-xl border border-gray-200 bg-white p-5 space-y-3"><div className="flex flex-wrap justify-between items-center gap-2"><h2 className="font-semibold text-gray-900">Planner activity</h2><Link href="/planner" className="text-sm text-blue-600 font-medium">Open planner →</Link></div><div className="grid grid-cols-2 lg:grid-cols-4 gap-3">{[
+        {label:"Due reminders",value:dueReminders},{label:"Pending interviews",value:eventCount("INTERVIEW","PENDING")},{label:"Completed follow-ups",value:eventCount("FOLLOW_UP","COMPLETED")},{label:"Pending deadlines",value:eventCount("DEADLINE","PENDING")},
+      ].map(item=><div key={item.label} className="rounded-lg bg-gray-50 p-3"><p className="text-xs text-gray-500">{item.label}</p><p className="text-xl font-bold text-gray-900">{item.value}</p></div>)}</div></section>
       {total === 0 ? (
         <div className="rounded-xl border border-dashed border-gray-300 bg-white px-6 py-12 text-center">
           <h2 className="font-semibold text-gray-900">No job matches to analyze yet</h2>

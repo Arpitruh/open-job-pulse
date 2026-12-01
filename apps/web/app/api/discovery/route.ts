@@ -107,7 +107,8 @@ export async function POST(req: NextRequest) {
         await tx.jobMatch.upsert({
           where: { userId_jobListingId: { userId, jobListingId: id } }, update: {},
           create: { userId, jobListingId: id, workspaceId: membership.workspaceId, similarityScore: fit?.score ?? 0,
-            scoreBreakdown: fit?.breakdown ?? { unscored: true, matched: [], penalised: [] } },
+            scoreBreakdown: fit?.breakdown ?? { unscored: true, matched: [], penalised: [] },
+            activityLog: { create: { type: "status_change", payload: { from: null, to: "DISCOVERED", changedAt: new Date().toISOString(), autoMatched: false } } } },
         });
         return id;
       });

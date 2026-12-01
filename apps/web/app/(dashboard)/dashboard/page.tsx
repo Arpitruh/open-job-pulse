@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { Briefcase, Send, Users, Trophy, Zap, ArrowRight, Clock, AlertTriangle } from "lucide-react";
 import Link from "next/link";
 import { fitLabel } from "@ojp/queue/src/job-fit";
+import { reminderWhere, sourceDeadlineWhere } from "@/lib/application-planner";
 import { formatDistanceToNow } from "date-fns";
 
 export default async function DashboardPage() {
@@ -12,7 +13,8 @@ export default async function DashboardPage() {
   if (!session?.user?.id) redirect("/login");
   const userId = session.user.id;
 
-  const [stats, recentMatches, subscription, profile] = await Promise.all([
+  const now = new Date();
+  const [stats, recentMatches, subscription, profile, dueReminders, sourceDeadlines] = await Promise.all([
     db.jobMatch.groupBy({ by: ["status"], where: { userId }, _count: { status: true } }),
     db.jobMatch.findMany({
       where: { userId }, orderBy: { createdAt: "desc" }, take: 5,
@@ -20,6 +22,8 @@ export default async function DashboardPage() {
     }),
     db.subscription.findUnique({ where: { userId }, include: { plan: true } }),
     db.userProfile.findUnique({ where: { userId }, select: { creditBalance: true, parsedSkills: true, targetTitles: true, aiApiKey: true } }),
+    db.applicationEvent.count({ where: reminderWhere(userId,now) }),
+    db.jobMatch.count({ where: sourceDeadlineWhere(userId,now) }),
   ]);
 
   const statusMap = Object.fromEntries(stats.map((s) => [s.status, s._count.status]));
@@ -36,6 +40,7 @@ export default async function DashboardPage() {
 
   return (
     <div className="max-w-6xl mx-auto space-y-6">
+      <Link href="/planner" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-200 bg-blue-50 p-4 text-blue-900"><div className="flex items-center gap-3"><Clock className="w-5 h-5 shrink-0"/><div><p className="font-semibold text-sm">Application planner</p><p className="text-xs">{dueReminders} due reminder{dueReminders!==1?"s":""} · {sourceDeadlines} source deadline{sourceDeadlines!==1?"s":""} in the next 7 days</p></div></div><span className="flex items-center gap-1 text-sm font-medium">View schedule <ArrowRight size={16}/></span></Link>
       {subscription?.status === "TRIALING" && trialDaysLeft !== null && trialDaysLeft <= 3 && (
         <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 flex items-center justify-between">
           <div className="flex items-center gap-3">

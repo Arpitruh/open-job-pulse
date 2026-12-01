@@ -388,6 +388,7 @@ model JobMatch {
 
   notes           String?           @db.Text
   activityLog     ActivityEntry[]
+  applicationEvents ApplicationEvent[]
 
   // AI features attached to this match
   coverLetters    CoverLetter[]
@@ -401,6 +402,39 @@ model JobMatch {
   @@index([userId, status])
   @@index([userId, emailDigestBatchId, createdAt])
   @@map("job_matches")
+}
+
+enum ApplicationEventKind {
+  DEADLINE
+  INTERVIEW
+  FOLLOW_UP
+}
+enum ApplicationEventStatus {
+  PENDING
+  COMPLETED
+  CANCELLED
+}
+model ApplicationEvent {
+  id              String @id @default(cuid())
+  jobMatchId      String
+  jobMatch        JobMatch @relation(fields: [jobMatchId], references: [id], onDelete: Cascade)
+  requestId       String
+  kind            ApplicationEventKind
+  title           String
+  dueAt           DateTime
+  durationMinutes Int @default(30)
+  reminderMinutes Int?
+  reminderAt      DateTime?
+  status          ApplicationEventStatus @default(PENDING)
+  notes           String? @db.Text
+  completedAt     DateTime?
+  cancelledAt     DateTime?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  @@unique([jobMatchId, requestId])
+  @@index([jobMatchId, status, dueAt])
+  @@index([status, reminderAt])
+  @@map("application_events")
 }
 
 model ActivityEntry {

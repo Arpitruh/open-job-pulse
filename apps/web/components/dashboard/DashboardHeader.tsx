@@ -3,6 +3,7 @@
 import { Badge } from "@/components/ui/badge";
 import { Zap, Clock, AlertTriangle, XCircle } from "lucide-react";
 import Link from "next/link";
+import { PlannerReminderBadge } from "@/components/planner/PlannerReminderBadge";
 
 interface Props {
   user: { name: string; email: string };
@@ -58,12 +59,13 @@ function SubscriptionBadge({ status, planName, trialDaysLeft }: Props["subscript
 
 export default function DashboardHeader({ user, subscription, creditBalance }: Props) {
   return (
-    <header className="bg-white border-b border-gray-200 px-6 py-3.5 flex items-center justify-between flex-shrink-0">
+    <header className="bg-white border-b border-gray-200 px-3 sm:px-6 py-3.5 flex flex-wrap gap-2 items-center justify-between flex-shrink-0">
       {/* Left — subscription status */}
       <SubscriptionBadge {...subscription} />
 
       {/* Right — credits + user */}
-      <div className="flex items-center gap-4">
+      <div className="flex items-center gap-2 sm:gap-4 ml-auto">
+        <PlannerReminderBadge/>
         {/* Credit balance */}
         <Link
           href="/settings/billing"
