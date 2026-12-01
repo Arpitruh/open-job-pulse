@@ -34,9 +34,9 @@ function useAction() {
   return { run, busy };
 }
 
-export function SaveJobButton({ id, saved }: { id: string; saved: boolean }) {
+export function SaveJobButton({ id, matchId }: { id: string; matchId?: string }) {
   const { run, busy } = useAction();
-  if (saved) return <Link className={secondary} href="/kanban"><Check size={14} /> In tracker</Link>;
+  if (matchId) return <Link className={secondary} href={`/kanban?match=${encodeURIComponent(matchId)}`}><Check size={14} /> In tracker</Link>;
   return <button type="button" className={secondary} disabled={busy} onClick={() => run({ action: "save", listingId: id }, "Job saved to your tracker")}><Bookmark size={14} /> Save job</button>;
 }
 

@@ -1,55 +1,43 @@
 "use client";
 
-import { useEffect, useRef, useCallback } from "react";
+import { useEffect, useRef } from "react";
 
 type SSEHandler = (data: any) => void;
 
-export function useSSE(
-  eventHandlers: Record<string, SSEHandler>,
-  enabled = true
-) {
-  const esRef = useRef<EventSource | null>(null);
+export function useSSE(eventHandlers: Record<string, SSEHandler>, enabled = true) {
   const handlersRef = useRef(eventHandlers);
-
-  // Keep handlers ref up to date
-  useEffect(() => {
-    handlersRef.current = eventHandlers;
-  }, [eventHandlers]);
+  useEffect(() => { handlersRef.current = eventHandlers; }, [eventHandlers]);
 
   useEffect(() => {
     if (!enabled) return;
-
-    const es = new EventSource("/api/stream");
-    esRef.current = es;
-
-    es.addEventListener("connected", (e) => {
-      console.log("[SSE] Connected");
-    });
-
-    es.addEventListener("heartbeat", () => {
-      // Keep-alive — no action needed
-    });
-
-    // Register all event handlers
-    Object.keys(handlersRef.current).forEach((event) => {
-      es.addEventListener(event, (e: MessageEvent) => {
-        try {
-          const data = JSON.parse(e.data);
-          handlersRef.current[event]?.(data);
-        } catch (err) {
-          console.error("[SSE] Parse error:", err);
-        }
-      });
-    });
-
-    es.onerror = (err) => {
-      console.error("[SSE] Error:", err);
-      // Auto-reconnect is handled by EventSource natively
+    let connection: EventSource | undefined;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    let disposed = false;
+    const keys = new Set([...Object.keys(handlersRef.current), "connected", "unavailable"]);
+    const reconnect = () => {
+      connection?.close();
+      handlersRef.current.disconnected?.({});
+      if (disposed || retry) return;
+      // Bound failed stream reconnects when Redis is offline.
+      retry = setTimeout(() => { retry = undefined; connect(); }, 30000);
     };
-
+    function connect() {
+      if (disposed) return;
+      connection = new EventSource("/api/stream");
+      for (const event of keys) {
+        if (event === "disconnected") continue;
+        connection.addEventListener(event, (e: MessageEvent) => {
+          try { handlersRef.current[event]?.(JSON.parse(e.data)); } catch { /* malformed event */ }
+          if (event === "unavailable") reconnect();
+        });
+      }
+      connection.onerror = reconnect;
+    }
+    connect();
     return () => {
-      es.close();
-      esRef.current = null;
+      disposed = true;
+      connection?.close();
+      if (retry) clearTimeout(retry);
     };
   }, [enabled]);
 }

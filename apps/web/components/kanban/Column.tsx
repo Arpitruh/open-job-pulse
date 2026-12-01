@@ -51,7 +51,7 @@ export default function Column({
                 </p>
                 {status === "DISCOVERED" && (
                   <p className="text-xs text-gray-300 mt-1">
-                    Jobs will appear as they're matched
+                    Save jobs from Discover or wait for matches
                   </p>
                 )}
               </div>
@@ -62,7 +62,7 @@ export default function Column({
                 match={match}
                 index={index}
                 onClick={onCardClick}
-                isLoading={loadingId === match.id}
+                isLoading={loadingId !== null}
               />
             ))}
             {provided.placeholder}

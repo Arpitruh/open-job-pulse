@@ -1,13 +1,9 @@
 import { Telegraf, Markup } from "telegraf";
 import { db } from "@ojp/db";
-import { Redis } from "ioredis";
+import { publishUserEvent } from "@ojp/queue/src/realtime-redis";
+import type { ApplicationStatus } from "@ojp/db";
 
 const bot = new Telegraf(process.env.TELEGRAM_BOT_TOKEN ?? "placeholder");
-
-const publisher = new Redis(process.env.REDIS_URL!, {
-  maxRetriesPerRequest: null,
-  enableReadyCheck: false,
-});
 
 // ── Format match message ──────────────────────────────────────────────────────
 export function formatMatchMessage(match: any): string {
@@ -82,7 +78,7 @@ bot.action(/^(apply|archive|reject):(.+)$/, async (ctx) => {
     return;
   }
 
-  const statusMap: Record<string, string> = {
+  const statusMap: Record<string, ApplicationStatus> = {
     apply: "APPLIED",
     archive: "ARCHIVED",
     reject: "REJECTED",
@@ -95,36 +91,35 @@ bot.action(/^(apply|archive|reject):(.+)$/, async (ctx) => {
   }
 
   try {
-    const match = await db.jobMatch.update({
-      where: { id: matchId },
-      data: {
-        status: newStatus as any,
-        ...(newStatus === "APPLIED" ? { appliedAt: new Date() } : {}),
-        activityLog: {
-          create: {
-            type: "status_change",
-            payload: {
-              to: newStatus,
-              changedAt: new Date().toISOString(),
-              source: "telegram",
-            },
-          },
-        },
-      },
-      select: { userId: true },
+    // Accept commands only from the private chat linked to the match owner.
+    const chat = ctx.chat;
+    if (!chat || chat.type !== "private" || chat.id !== ctx.from.id) {
+      await ctx.answerCbQuery("Open the bot in your linked private chat");
+      return;
+    }
+    const current = await db.jobMatch.findFirst({
+      where: { id: matchId, user: { profile: { telegramChatId: String(chat.id) } } },
+      select: { id: true, userId: true, status: true, appliedAt: true, updatedAt: true },
     });
-
-    await publisher.publish(
-      `sse:${match.userId}`,
-      JSON.stringify({
-        event: "match_status_updated",
+    if (!current) { await ctx.answerCbQuery("Job not found for this chat"); return; }
+    if (current.status !== newStatus) {
+      const now = new Date();
+      const updated = await db.jobMatch.update({
+        where: { id: matchId, userId: current.userId, updatedAt: current.updatedAt },
         data: {
-          matchId,
           status: newStatus,
-          updatedAt: new Date().toISOString(),
+          appliedAt: newStatus === "APPLIED" && !current.appliedAt ? now : current.appliedAt,
+          activityLog: { create: { type: "status_change", payload: {
+            from: current.status, to: newStatus, changedAt: now.toISOString(), source: "telegram",
+          } } },
         },
-      })
-    );
+        select: { updatedAt: true },
+      });
+      // Losing the SSE notification does not undo a committed status transition.
+      await publishUserEvent(current.userId, "match_status_updated", {
+        matchId, status: newStatus, updatedAt: updated.updatedAt.toISOString(),
+      });
+    }
 
     const labels: Record<string, string> = {
       APPLIED: "✅ Marked as Applied",

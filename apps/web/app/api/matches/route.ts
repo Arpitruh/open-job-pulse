@@ -1,178 +1,66 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse, after } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { db } from "@ojp/db";
 import { z } from "zod";
-import { Redis } from "ioredis";
+import { MATCH_STATUSES, trackerSelection, trackerWhere, changeTrackerStatus, changeTrackerNotes } from "@/lib/tracker";
+import { publishUserEvent } from "@ojp/queue/src/realtime-redis";
 
-const redis = new Redis(process.env.REDIS_URL!, {
-  maxRetriesPerRequest: 3,
-});
+const matchId = z.string().min(1).max(100);
+const UpdateSchema = z.object({ matchId, status: z.enum(MATCH_STATUSES) });
+const NoteSchema = z.object({ matchId, notes: z.string().max(5000) });
 
-const UpdateSchema = z.object({
-  matchId: z.string(),
-  status: z.enum([
-    "DISCOVERED",
-    "APPLIED",
-    "INTERVIEWING",
-    "OFFER_RECEIVED",
-    "REJECTED",
-    "ARCHIVED",
-  ]),
-});
+function conflictOrFailure(error: unknown) {
+  if (typeof error === "object" && error !== null && "code" in error && error.code === "P2025") {
+    return NextResponse.json({ error: "This job changed in another session. Refresh and try again." }, { status: 409 });
+  }
+  console.error("[Tracker] Database update failed");
+  return NextResponse.json({ error: "Could not update the tracker. Please try again." }, { status: 500 });
+}
 
-const NoteSchema = z.object({
-  matchId: z.string(),
-  notes: z.string().max(5000),
-});
-
-// ── PATCH — update status ────────────────────────────────────────────────────
 export async function PATCH(req: NextRequest) {
-  const session = await getServerSession(authOptions);
-  if (!session?.user?.id) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  const userId = (await getServerSession(authOptions))?.user?.id;
+  if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const parsed = UpdateSchema.safeParse(await req.json().catch(() => null));
+  if (!parsed.success) return NextResponse.json({ error: "Invalid input" }, { status: 400 });
+  const { matchId, status } = parsed.data;
 
-  let body: z.infer<typeof UpdateSchema>;
   try {
-    body = UpdateSchema.parse(await req.json());
-  } catch {
-    return NextResponse.json({ error: "Invalid input" }, { status: 400 });
+    // Status and activity commit atomically before optional realtime delivery.
+    const result = await changeTrackerStatus(db, userId, matchId, status);
+    if (!result) return NextResponse.json({ error: "Match not found" }, { status: 404 });
+    if (result.changed) after(async () => {
+      await publishUserEvent(userId, "match_status_updated", {
+        matchId, status: result.match.status, updatedAt: result.match.updatedAt.toISOString(),
+      });
+    });
+    return NextResponse.json({ success: true, match: result.match });
+  } catch (error) {
+    return conflictOrFailure(error);
   }
-
-  // Verify match belongs to user
-  const match = await db.jobMatch.findFirst({
-    where: { id: body.matchId, userId: session.user.id },
-  });
-
-  if (!match) {
-    return NextResponse.json({ error: "Match not found" }, { status: 404 });
-  }
-
-  const updated = await db.jobMatch.update({
-    where: { id: body.matchId },
-    data: {
-      status: body.status,
-      appliedAt:
-        body.status === "APPLIED" && !match.appliedAt
-          ? new Date()
-          : match.appliedAt,
-      activityLog: {
-        create: {
-          type: "status_change",
-          payload: {
-            from: match.status,
-            to: body.status,
-            changedAt: new Date().toISOString(),
-          },
-        },
-      },
-    },
-    include: {
-      jobListing: {
-        select: {
-          companyName: true,
-          jobTitle: true,
-          workMode: true,
-          baseSalaryMin: true,
-          baseSalaryMax: true,
-          currency: true,
-          applyUrl: true,
-        },
-      },
-    },
-  });
-
-  // Publish SSE event to user's Redis channel
-  await redis.publish(
-    `sse:${session.user.id}`,
-    JSON.stringify({
-      event: "match_status_updated",
-      data: {
-        matchId: body.matchId,
-        status: body.status,
-        updatedAt: new Date().toISOString(),
-      },
-    })
-  );
-
-  return NextResponse.json({ success: true, match: updated });
 }
 
-// ── PUT — update notes ───────────────────────────────────────────────────────
 export async function PUT(req: NextRequest) {
-  const session = await getServerSession(authOptions);
-  if (!session?.user?.id) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  const userId = (await getServerSession(authOptions))?.user?.id;
+  if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const parsed = NoteSchema.safeParse(await req.json().catch(() => null));
+  if (!parsed.success) return NextResponse.json({ error: "Invalid input" }, { status: 400 });
+  const { matchId, notes } = parsed.data;
 
-  let body: z.infer<typeof NoteSchema>;
   try {
-    body = NoteSchema.parse(await req.json());
-  } catch {
-    return NextResponse.json({ error: "Invalid input" }, { status: 400 });
+    const match = await changeTrackerNotes(db, userId, matchId, notes);
+    if (!match) return NextResponse.json({ error: "Match not found" }, { status: 404 });
+    return NextResponse.json({ success: true, match });
+  } catch (error) {
+    return conflictOrFailure(error);
   }
-
-  const match = await db.jobMatch.findFirst({
-    where: { id: body.matchId, userId: session.user.id },
-  });
-
-  if (!match) {
-    return NextResponse.json({ error: "Match not found" }, { status: 404 });
-  }
-
-  const updated = await db.jobMatch.update({
-    where: { id: body.matchId },
-    data: {
-      notes: body.notes,
-      activityLog: {
-        create: {
-          type: "note_added",
-          payload: { updatedAt: new Date().toISOString() },
-        },
-      },
-    },
-  });
-
-  return NextResponse.json({ success: true, match: updated });
 }
 
-// ── GET — fetch all matches for kanban ───────────────────────────────────────
-export async function GET(req: NextRequest) {
-  const session = await getServerSession(authOptions);
-  if (!session?.user?.id) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-
+export async function GET() {
+  const userId = (await getServerSession(authOptions))?.user?.id;
+  if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const matches = await db.jobMatch.findMany({
-    where: { userId: session.user.id },
-    orderBy: { updatedAt: "desc" },
-    include: {
-      jobListing: {
-        select: {
-          companyName: true,
-          jobTitle: true,
-          workMode: true,
-          baseSalaryMin: true,
-          baseSalaryMax: true,
-          currency: true,
-          applyUrl: true,
-          sourcePortal: true,
-          postedAt: true,
-          descriptionRaw: true,
-        },
-      },
-      activityLog: {
-        orderBy: { createdAt: "desc" },
-        take: 10,
-      },
-      coverLetters: {
-        select: { id: true, tone: true, createdAt: true },
-        orderBy: { createdAt: "desc" },
-        take: 3,
-      },
-    },
+    where: trackerWhere(userId), orderBy: [{ updatedAt: "desc" }, { id: "desc" }], select: trackerSelection,
   });
-
-  return NextResponse.json({ matches });
+  return NextResponse.json({ matches }, { headers: { "Cache-Control": "private, no-store" } });
 }

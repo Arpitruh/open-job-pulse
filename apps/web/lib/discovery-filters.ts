@@ -1,9 +1,12 @@
 import { z } from "zod";
 import type { Prisma } from "@ojp/db";
+import { MATCH_STATUSES } from "./tracker";
 import { EMPLOYMENT_TYPES, EXPERIENCE_LEVELS, INDIA_LOCATION_TERMS, STALE_DAYS, companyKey } from "@ojp/queue/src/job-metadata";
 
 export const filterSchema = z.object({
   q: z.string().trim().max(120).catch(""),
+  title: z.string().trim().max(100).catch(""),
+  tracker: z.enum(["", "tracked", "untracked", ...MATCH_STATUSES]).catch(""),
   location: z.string().trim().max(100).catch(""),
   company: z.string().trim().max(100).catch(""),
   mode: z.enum(["", "REMOTE", "HYBRID", "ON_SITE"]).catch(""),
@@ -49,6 +52,10 @@ export function discoveryWhere(filters: DiscoveryFilters, userId: string, watche
   for (const term of filters.q.split(/\s+/).filter(Boolean).slice(0, 8)) {
     and.push({ OR: ["jobTitle", "companyName", "descriptionRaw"].map(field => ({ [field]: { contains: term, mode: "insensitive" } })) });
   }
+  if (filters.title) and.push({ jobTitle: { contains: filters.title, mode: "insensitive" } });
+  if (filters.tracker === "untracked") and.push({ matches: { none: { userId } } });
+  else if (filters.tracker === "tracked") and.push({ matches: { some: { userId } } });
+  else if (filters.tracker) and.push({ matches: { some: { userId, status: filters.tracker } } });
   if (filters.location) and.push({ locationRaw: { contains: filters.location, mode: "insensitive" } });
   if (filters.company) and.push({ companyKey: companyKey(filters.company) });
   if (filters.mode) and.push({ workMode: filters.mode });

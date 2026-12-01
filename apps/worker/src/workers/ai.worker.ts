@@ -7,18 +7,10 @@ import {
   buildResumeOptimizerPrompt,
   buildSkillsGapPrompt,
 } from "@ojp/ai";
-import { Redis } from "ioredis";
-
-const publisher = new Redis(process.env.REDIS_URL!, {
-  maxRetriesPerRequest: null,
-  enableReadyCheck: false,
-});
+import { publishUserEvent } from "@ojp/queue/src/realtime-redis";
 
 async function notifyUser(userId: string, event: string, data: object) {
-  await publisher.publish(
-    `sse:${userId}`,
-    JSON.stringify({ event, data })
-  );
+  await publishUserEvent(userId, event, data);
 }
 
 // ── Resume Optimization Handler ───────────────────────────────────────────────

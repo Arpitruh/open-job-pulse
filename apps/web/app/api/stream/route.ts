@@ -2,85 +2,62 @@ import { NextRequest } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { SSE_HEADERS } from "@/lib/sse";
-import { Redis } from "ioredis";
-
-function createSubscriber() {
-  return new Redis(process.env.REDIS_URL!, {
-    maxRetriesPerRequest: null,
-    enableReadyCheck: false,
-  });
-}
+import { bounded, createEventRedis } from "@ojp/queue/src/realtime-redis";
+import { userEventChannel } from "@ojp/queue/src/realtime";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
 export async function GET(req: NextRequest) {
-  const session = await getServerSession(authOptions);
-  if (!session?.user?.id) {
-    return new Response("Unauthorized", { status: 401 });
-  }
-
-  const userId = session.user.id;
+  const userId = (await getServerSession(authOptions))?.user?.id;
+  if (!userId) return new Response("Unauthorized", { status: 401 });
+  const channel = userEventChannel(userId);
+  const subscriber = createEventRedis();
+  if (!subscriber) return new Response("Realtime unavailable", { status: 503 });
   const encoder = new TextEncoder();
-  const channel = `sse:${userId}`;
-  const subscriber = createSubscriber();
 
+  let cleanup = () => subscriber.disconnect();
   const stream = new ReadableStream({
     async start(controller) {
-      // Send initial heartbeat
-      controller.enqueue(
-        encoder.encode(
-          `event: connected\ndata: ${JSON.stringify({ userId })}\n\n`
-        )
-      );
-
-      // ioredis message event — correct way to receive pub/sub messages
-      await subscriber.subscribe(channel);
-
-      subscriber.on("message", (ch: string, message: string) => {
-        if (ch !== channel) return;
-        try {
-          const parsed = JSON.parse(message) as {
-            event: string;
-            data: unknown;
-          };
-          const payload = `event: ${parsed.event}\ndata: ${JSON.stringify(
-            parsed.data
-          )}\n\n`;
-          controller.enqueue(encoder.encode(payload));
-        } catch (err) {
-          console.error("[SSE] Failed to parse message:", err);
-        }
-      });
-
-      // Heartbeat every 30s
-      const heartbeat = setInterval(() => {
-        try {
-          controller.enqueue(
-            encoder.encode(
-              `event: heartbeat\ndata: ${JSON.stringify({
-                ts: Date.now(),
-              })}\n\n`
-            )
-          );
-        } catch {
-          clearInterval(heartbeat);
-        }
-      }, 30_000);
-
-      // Cleanup on disconnect
-      req.signal.addEventListener("abort", () => {
-        clearInterval(heartbeat);
-        subscriber.unsubscribe(channel).catch(() => {});
+      let closed = false;
+      let heartbeat: ReturnType<typeof setInterval> | undefined;
+      // Subscription failure, disconnect, and cancellation use the same cleanup.
+      const send = (event: string, data: unknown) => {
+        if (!closed) controller.enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
+      };
+      cleanup = () => {
+        if (closed) return;
+        closed = true;
+        if (heartbeat) clearInterval(heartbeat);
+        req.signal.removeEventListener("abort", cleanup);
         subscriber.disconnect();
-        controller.close();
-      });
+        try { controller.close(); } catch { /* client canceled */ }
+      };
+      req.signal.addEventListener("abort", cleanup, { once: true });
+      if (req.signal.aborted) { cleanup(); return; }
+      try {
+        subscriber.on("message", (ch, message) => {
+          if (ch !== channel || closed) return;
+          try {
+            const parsed = JSON.parse(message);
+            if (typeof parsed.event === "string" && /^[a-z][a-z0-9_]*$/.test(parsed.event)) send(parsed.event, parsed.data);
+          } catch { /* invalid publish payload */ }
+        });
+        await bounded((async () => {
+          await subscriber.connect();
+          await subscriber.subscribe(channel);
+        })());
+        if (closed) return;
+        subscriber.once("end", cleanup);
+        send("connected", {});
+        heartbeat = setInterval(() => {
+          try { send("heartbeat", { ts: Date.now() }); } catch { cleanup(); }
+        }, 30_000);
+      } catch {
+        try { send("unavailable", {}); } finally { cleanup(); }
+      }
     },
-
-    cancel() {
-      subscriber.disconnect();
-    },
+    cancel() { cleanup(); },
   });
-
   return new Response(stream, { headers: SSE_HEADERS });
 }
