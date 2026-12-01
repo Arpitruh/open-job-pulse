@@ -114,7 +114,8 @@ cron.schedule("0 3 * * *", async () => {
 
   const deleted = await db.jobListing.deleteMany({
     where: {
-      discoveredAt: { lt: ninetyDaysAgo },
+      ownerUserId: null,
+      lastSeenAt: { lt: ninetyDaysAgo },
       matches: { none: {} }, // Only delete listings with no matches
     },
   });
@@ -142,7 +143,7 @@ async function reconcileMatching() {
   }, { jobId: `profile-recovery-${p.userId}-${bucket}` });
   const listings = await db.$queryRaw<Array<{ id: string }>>`
     SELECT id FROM job_listings WHERE "listingVector384" IS NULL AND NOT "isFlagged"
-    AND "discoveredAt" >= now() - interval '90 days' ORDER BY "discoveredAt" DESC LIMIT 100
+    AND ("lastSeenAt" >= now() - interval '30 days' OR "ownerUserId" IS NOT NULL) ORDER BY "discoveredAt" DESC LIMIT 100
   `;
   await matchingQueue.addBulk(listings.map(l => ({
     name: "recover-listing", data: { jobListingId: l.id, refresh: true },

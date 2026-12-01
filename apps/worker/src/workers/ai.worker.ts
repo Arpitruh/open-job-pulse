@@ -327,6 +327,7 @@ export const aiWorker = new Worker(
   },
   {
     connection: redisConnection,
+    prefix: process.env.QUEUE_PREFIX || "bull",
     concurrency: 3,
     limiter: { max: 10, duration: 60_000 }, // 10 jobs/min
   }

@@ -1,5 +1,7 @@
 "use client";
 
+import { salaryLabel } from "@ojp/queue/src/job-metadata";
+
 import { Draggable } from "@hello-pangea/dnd";
 import { MapPin, DollarSign, ExternalLink, FileText, Zap, Building2 } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
@@ -82,7 +84,7 @@ export default function JobCard({ match, index, onClick, isLoading }: Props) {
 
           {/* Score badge */}
           <div className="mb-2">
-            <ScoreBadge score={match.similarityScore} />
+            {match.scoreBreakdown?.unscored ? <span className="text-xs text-gray-500">Saved · Not yet scored</span> : <ScoreBadge score={match.similarityScore} />}
           </div>
 
           {/* Tags */}
@@ -93,11 +95,9 @@ export default function JobCard({ match, index, onClick, isLoading }: Props) {
               {workModeLabels[jobListing.workMode] ?? jobListing.workMode}
             </span>
 
-            {jobListing.baseSalaryMin && (
+            {(jobListing.baseSalaryMin != null || jobListing.baseSalaryMax != null) && (
               <span className="flex items-center gap-0.5 text-xs text-gray-500 bg-gray-50 px-2 py-0.5 rounded-full">
-                <DollarSign className="w-3 h-3" />
-                {Math.round(jobListing.baseSalaryMin / 1000)}k
-                {jobListing.baseSalaryMax && `–${Math.round(jobListing.baseSalaryMax / 1000)}k`}
+                {salaryLabel(jobListing.baseSalaryMin, jobListing.baseSalaryMax, jobListing.currency)}
               </span>
             )}
           </div>

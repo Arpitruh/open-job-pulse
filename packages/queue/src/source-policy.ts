@@ -18,7 +18,8 @@ export function validateSource(adapter: string, input: string): string {
   if (adapter === "GREENHOUSE" && !matches("greenhouse.io") ||
       adapter === "LEVER" && !matches("lever.co") ||
       adapter === "WORKDAY" && !(matches("myworkdayjobs.com") || matches("myworkdaysite.com")) ||
-      !["GREENHOUSE", "LEVER", "WORKDAY", "RSS_ATOM"].includes(adapter)) {
+      adapter === "ASHBY" && !(host === "jobs.ashbyhq.com" || host === "api.ashbyhq.com") ||
+      !["GREENHOUSE", "LEVER", "WORKDAY", "ASHBY", "RSS_ATOM"].includes(adapter)) {
     throw new Error("URL does not match a supported job source.");
   }
   url.hash = "";

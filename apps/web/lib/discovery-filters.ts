@@ -1,0 +1,79 @@
+import { z } from "zod";
+import type { Prisma } from "@ojp/db";
+import { EMPLOYMENT_TYPES, EXPERIENCE_LEVELS, INDIA_LOCATION_TERMS, STALE_DAYS, companyKey } from "@ojp/queue/src/job-metadata";
+
+export const filterSchema = z.object({
+  q: z.string().trim().max(120).catch(""),
+  location: z.string().trim().max(100).catch(""),
+  company: z.string().trim().max(100).catch(""),
+  mode: z.enum(["", "REMOTE", "HYBRID", "ON_SITE"]).catch(""),
+  type: z.enum(["", ...EMPLOYMENT_TYPES]).catch(""),
+  experience: z.enum(["", ...EXPERIENCE_LEVELS]).catch(""),
+  source: z.enum(["", "Greenhouse", "Lever", "Workday", "Ashby", "RSS", "Manual"]).catch(""),
+  currency: z.enum(["", "INR", "USD", "EUR", "GBP"]).catch(""),
+  minLpa: z.coerce.number().min(0).max(1000).catch(0),
+  age: z.enum(["", "1", "7", "30"]).catch(""),
+  sort: z.enum(["newest", "recent", "salary"]).catch("newest"),
+  india: z.enum(["", "1"]).catch(""),
+  watch: z.enum(["", "1"]).catch(""),
+  stale: z.enum(["", "1"]).catch(""),
+});
+export type DiscoveryFilters = z.infer<typeof filterSchema>;
+export const defaultFilters = filterSchema.parse({});
+export const PAGE_SIZE = 24;
+
+export function readFilters(raw: unknown): DiscoveryFilters {
+  const data = filterSchema.safeParse(raw);
+  return data.success ? { ...data.data, ...(data.data.minLpa > 0 ? { currency: "INR" as const } : {}) } : defaultFilters;
+}
+export function filterQuery(filters: DiscoveryFilters, page = 1): string {
+  const params = new URLSearchParams();
+  for (const [k, v] of Object.entries(filters)) {
+    if (v !== "" && v !== 0 && v !== defaultFilters[k as keyof DiscoveryFilters]) params.set(k, String(v));
+  }
+  if (page > 1) params.set("page", String(page));
+  const suffix = params.toString();
+  return suffix ? `?${suffix}` : "";
+}
+
+export function visibleListing(userId: string): Prisma.JobListingWhereInput {
+  return { isFlagged: false, OR: [{ ownerUserId: null }, { ownerUserId: userId }] };
+}
+
+export function discoveryWhere(filters: DiscoveryFilters, userId: string, watchedCompanyKeys: string[], now = new Date()): Prisma.JobListingWhereInput {
+  const and: Prisma.JobListingWhereInput[] = [visibleListing(userId)];
+  if (!filters.stale) {
+    and.push({ OR: [{ ownerUserId: userId }, { lastSeenAt: { gte: new Date(now.getTime() - STALE_DAYS * 86400000) } }] });
+    and.push({ OR: [{ deadlineAt: null }, { deadlineAt: { gt: now } }] });
+  }
+  for (const term of filters.q.split(/\s+/).filter(Boolean).slice(0, 8)) {
+    and.push({ OR: ["jobTitle", "companyName", "descriptionRaw"].map(field => ({ [field]: { contains: term, mode: "insensitive" } })) });
+  }
+  if (filters.location) and.push({ locationRaw: { contains: filters.location, mode: "insensitive" } });
+  if (filters.company) and.push({ companyKey: companyKey(filters.company) });
+  if (filters.mode) and.push({ workMode: filters.mode });
+  if (filters.type) and.push({ employmentType: filters.type });
+  if (filters.experience) and.push({ experienceLevel: filters.experience });
+  if (filters.source) and.push({ sourcePortal: filters.source });
+  if (filters.india) and.push({ OR: INDIA_LOCATION_TERMS.map(city => ({ locationRaw: { contains: city, mode: "insensitive" } })) });
+  if (filters.minLpa > 0) {
+    const floor = Math.round(filters.minLpa * 100000);
+    and.push({ currency: "INR", OR: [{ baseSalaryMax: { gte: floor } }, { baseSalaryMax: null, baseSalaryMin: { gte: floor } }] });
+  } else if (filters.currency) and.push({ currency: filters.currency, OR: [{ baseSalaryMin: { not: null } }, { baseSalaryMax: { not: null } }] });
+  // Salary ordering only makes sense within a single disclosed currency.
+  if (filters.sort === "salary" && !filters.currency && !filters.minLpa) and.push({ currency: "INR", OR: [{ baseSalaryMin: { not: null } }, { baseSalaryMax: { not: null } }] });
+  if (filters.age) {
+    const cutoff = new Date(now.getTime() - Number(filters.age) * 86400000);
+    and.push({ OR: [{ postedAt: { gte: cutoff } }, { postedAt: null, discoveredAt: { gte: cutoff } }] });
+  }
+  if (filters.watch) and.push({ companyKey: { in: watchedCompanyKeys } });
+  return { AND: and };
+}
+
+export function discoveryOrder(filters: DiscoveryFilters): Prisma.JobListingOrderByWithRelationInput[] {
+  if (filters.sort === "salary") return [{ baseSalaryMax: { sort: "desc", nulls: "last" } }, { baseSalaryMin: { sort: "desc", nulls: "last" } }, { id: "desc" }];
+  if (filters.sort === "recent") return [{ lastSeenAt: "desc" }, { id: "desc" }];
+  return [{ discoveredAt: "desc" }, { id: "desc" }];
+}
+
+export { salaryLabel } from "@ojp/queue/src/job-metadata";

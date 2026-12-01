@@ -14,6 +14,7 @@ function passesHardFilters(
   // Salary filter
   if (
     profile.minimumSalary &&
+    listing.currency === "USD" &&
     listing.baseSalaryMax &&
     listing.baseSalaryMax < profile.minimumSalary
   ) {
@@ -82,7 +83,11 @@ export const matchingWorker = new Worker(
       if (!profile || profile.updatedAt.toISOString() !== data.revision) return;
       await ensureProfileVector(profile);
       const rows = await db.jobListing.findMany({
-        where: { isFlagged: false, discoveredAt: { gte: new Date(Date.now() - 90 * 86400000) } },
+        where: {
+          isFlagged: false,
+          OR: [{ ownerUserId: null, lastSeenAt: { gte: new Date(Date.now() - 30 * 86400000) } }, { ownerUserId: data.profileUserId }],
+          AND: [{ OR: [{ deadlineAt: null }, { deadlineAt: { gt: new Date() } }] }],
+        },
         orderBy: { id: "asc" }, take: 100,
         ...(data.cursor ? { cursor: { id: data.cursor }, skip: 1 } : {}),
         select: { id: true },
@@ -107,14 +112,17 @@ export const matchingWorker = new Worker(
       where: { id: jobListingId },
     });
 
-    if (!listing || listing.isFlagged) return;
+    if (!listing || listing.isFlagged ||
+        (listing.deadlineAt && listing.deadlineAt <= new Date()) ||
+        (!listing.ownerUserId && Date.now() - listing.lastSeenAt.getTime() > 30 * 86400000) ||
+        (listing.ownerUserId && profileUserId && listing.ownerUserId !== profileUserId)) return;
     await ensureListingVector(listing);
 
     // Include free accounts with no subscription record. Existing paid users
     // remain eligible only while their subscription is active or trialing.
     const users = await db.userProfile.findMany({
       where: {
-        ...(profileUserId ? { userId: profileUserId } : {}),
+        ...((listing.ownerUserId ?? profileUserId) ? { userId: listing.ownerUserId ?? profileUserId } : {}),
         user: {
           OR: [
             { subscription: null },
@@ -263,6 +271,7 @@ export const matchingWorker = new Worker(
   },
   {
     connection: redisConnection,
+    prefix: process.env.QUEUE_PREFIX || "bull",
     concurrency: 2,
   },
 );

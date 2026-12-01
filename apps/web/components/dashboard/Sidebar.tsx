@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { signOut } from "next-auth/react";
 import {
   LayoutDashboard,
+  Search,
   Kanban,
   BrainCircuit,
   BarChart3,
@@ -17,6 +18,7 @@ import { cn } from "@/lib/utils";
 
 const navItems = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
+  { href: "/discover", label: "Discover Jobs", icon: Search },
   { href: "/kanban", label: "Job Board", icon: Kanban },
   { href: "/skills-gap", label: "Skills Gap", icon: BrainCircuit },
   { href: "/analytics", label: "Analytics", icon: BarChart3 },
@@ -27,17 +29,17 @@ export default function Sidebar({ userRole }: { userRole: string }) {
   const pathname = usePathname();
 
   return (
-    <aside className="w-60 bg-white border-r border-gray-200 flex flex-col h-full flex-shrink-0">
+    <aside className="w-14 sm:w-60 bg-white border-r border-gray-200 flex flex-col h-full flex-shrink-0">
       {/* Logo */}
-      <div className="flex items-center gap-2.5 px-5 py-5 border-b border-gray-100">
+      <div className="flex items-center gap-2.5 px-3 sm:px-5 py-5 border-b border-gray-100">
         <div className="w-8 h-8 bg-blue-600 rounded-lg flex items-center justify-center flex-shrink-0">
           <BriefcaseBusiness className="w-4 h-4 text-white" />
         </div>
-        <span className="font-bold text-gray-900 text-sm">OpenJobPulse</span>
+        <span className="hidden sm:inline font-bold text-gray-900 text-sm">OpenJobPulse</span>
       </div>
 
       {/* Navigation */}
-      <nav className="flex-1 px-3 py-4 space-y-0.5">
+      <nav className="flex-1 px-1 sm:px-3 py-4 space-y-0.5 overflow-y-auto">
         {navItems.map((item) => {
           const active =
             item.href === "/dashboard"
@@ -47,6 +49,8 @@ export default function Sidebar({ userRole }: { userRole: string }) {
             <Link
               key={item.href}
               href={item.href}
+              aria-label={item.label}
+              title={item.label}
               className={cn(
                 "flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors",
                 active
@@ -55,7 +59,7 @@ export default function Sidebar({ userRole }: { userRole: string }) {
               )}
             >
               <item.icon className={cn("w-4 h-4", active ? "text-blue-600" : "text-gray-400")} />
-              {item.label}
+              <span className="hidden sm:inline">{item.label}</span>
             </Link>
           );
         })}
@@ -63,7 +67,7 @@ export default function Sidebar({ userRole }: { userRole: string }) {
         {/* Admin link — only for admins */}
         {userRole === "ADMIN" && (
           <Link
-            href="/admin"
+            href="/admin" aria-label="Admin" title="Admin"
             className={cn(
               "flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors mt-2",
               pathname.startsWith("/admin")
@@ -72,19 +76,20 @@ export default function Sidebar({ userRole }: { userRole: string }) {
             )}
           >
             <Shield className={cn("w-4 h-4", pathname.startsWith("/admin") ? "text-purple-600" : "text-gray-400")} />
-            Admin
+            <span className="hidden sm:inline">Admin</span>
           </Link>
         )}
       </nav>
 
       {/* Sign out */}
-      <div className="px-3 py-4 border-t border-gray-100">
+      <div className="px-1 sm:px-3 py-4 border-t border-gray-100">
         <button
+          aria-label="Sign out" title="Sign out"
           onClick={() => signOut({ callbackUrl: "/login" })}
           className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-gray-500 hover:bg-gray-100 hover:text-gray-700 w-full transition-colors"
         >
           <LogOut className="w-4 h-4 text-gray-400" />
-          Sign out
+          <span className="hidden sm:inline">Sign out</span>
         </button>
       </div>
     </aside>

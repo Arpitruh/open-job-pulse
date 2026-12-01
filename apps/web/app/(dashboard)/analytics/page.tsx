@@ -32,7 +32,7 @@ export default async function AnalyticsPage() {
     }),
     db.jobMatch.count({ where: { userId } }),
     db.jobMatch.count({ where: { userId, createdAt: { gte: since } } }),
-    db.jobMatch.aggregate({ where: { userId }, _avg: { similarityScore: true } }),
+    db.jobMatch.aggregate({ where: { userId, NOT: { scoreBreakdown: { path: ["unscored"], equals: true } } }, _avg: { similarityScore: true } }),
     db.jobMatch.findMany({
       where: { userId },
       orderBy: { updatedAt: "desc" },
@@ -41,6 +41,7 @@ export default async function AnalyticsPage() {
         id: true,
         status: true,
         similarityScore: true,
+        scoreBreakdown: true,
         jobListing: { select: { jobTitle: true, companyName: true } },
       },
     }),
@@ -121,7 +122,7 @@ export default async function AnalyticsPage() {
                   <p className="truncate text-xs text-gray-500">{match.jobListing.companyName}</p>
                   <div className="mt-1 flex justify-between text-xs text-gray-500">
                     <span>{stages.find((stage) => stage.key === match.status)?.label ?? match.status}</span>
-                    <span className="tabular-nums">{Math.round(match.similarityScore * 100)}% match</span>
+                    <span className="tabular-nums">{(match.scoreBreakdown as { unscored?: boolean } | null)?.unscored ? "Not yet scored" : `${Math.round(match.similarityScore * 100)}% match`}</span>
                   </div>
                 </div>
               ))}

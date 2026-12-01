@@ -9,7 +9,7 @@ import { queueScraper } from "@/lib/discovery-queue";
 
 const CreateSchema = z.object({
   label: z.string().min(1).max(100),
-  adapterType: z.enum(["GREENHOUSE", "LEVER", "RSS_ATOM", "WORKDAY"]),
+  adapterType: z.enum(["GREENHOUSE", "LEVER", "RSS_ATOM", "WORKDAY", "ASHBY"]),
   sourceUrl: z.string().url(),
   cronSchedule: z.string().default("0 */4 * * *"),
   workspaceId: z.string(),

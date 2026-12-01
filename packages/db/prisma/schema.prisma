@@ -73,6 +73,7 @@ enum ScraperAdapterType {
   GREENHOUSE
   LEVER
   WORKDAY
+  ASHBY
   RSS_ATOM
   CUSTOM_PLUGIN
 }
@@ -138,6 +139,9 @@ model User {
   coverLetters      CoverLetter[]
   optimizationRuns  ResumeOptimizationRun[]
   skillsGapReports  SkillsGapReport[]
+  savedSearches     SavedSearch[]
+  companyWatches    CompanyWatch[]
+  privateListings  JobListing[]
 
   @@map("users")
 }
@@ -314,6 +318,13 @@ model JobListing {
   currency        String?   @default("USD")
   applyUrl        String
   sourcePortal    String
+  ownerUserId     String?
+  ownerUser       User? @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
+  companyKey      String @default("")
+  employmentType  String @default("UNKNOWN")
+  experienceLevel String @default("UNKNOWN")
+  lastSeenAt      DateTime @default(now())
+  deadlineAt      DateTime?
 
   descriptionRaw  String    @db.Text
 
@@ -336,6 +347,10 @@ model JobListing {
   @@index([discoveredAt])
   @@index([isFlagged])
   @@index([applyUrl])  // scraper de-duplication lookups
+  @@index([ownerUserId, lastSeenAt])
+  @@index([companyKey])
+  @@index([employmentType, lastSeenAt])
+  @@index([lastSeenAt])
   @@map("job_listings")
 }
 
@@ -501,4 +516,26 @@ model AdminAuditLog {
   @@index([adminId])
   @@index([targetType, targetId])
   @@map("admin_audit_logs")
+}
+
+model SavedSearch {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name      String
+  filters   Json
+  createdAt DateTime @default(now())
+  @@unique([userId, name])
+  @@map("saved_searches")
+}
+
+model CompanyWatch {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  companyName String
+  companyKey  String
+  createdAt   DateTime @default(now())
+  @@unique([userId, companyKey])
+  @@map("company_watches")
 }

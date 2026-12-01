@@ -125,10 +125,11 @@ export class WorkdayScraper extends BaseScraper {
     const known = new Set<string>();
     for (let i = 0; i < urls.length; i += 200) {
       const rows = await db.jobListing.findMany({
-        where: { applyUrl: { in: urls.slice(i, i + 200) } },
-        select: { applyUrl: true },
+        where: { ownerUserId: null, applyUrl: { in: urls.slice(i, i + 200) } },
+        select: { id: true, applyUrl: true },
       });
       rows.forEach((r) => known.add(r.applyUrl));
+      if (rows.length) await db.jobListing.updateMany({ where: { id: { in: rows.map(r => r.id) }, ownerUserId: null }, data: { lastSeenAt: new Date() } });
     }
     const fresh = recent.filter((i) => !known.has(this.publicUrl(i.externalPath!)));
     const toFetch = fresh.slice(0, MAX_DETAIL_FETCHES);
@@ -195,6 +196,7 @@ export class WorkdayScraper extends BaseScraper {
       jobTitle: info.title ?? item.title ?? "Untitled Position",
       locationRaw: locationText,
       workMode: this.detectWorkMode(locationText, description, info.remoteType),
+      employmentHint: info.timeType,
       baseSalaryMin: salary.min,
       baseSalaryMax: salary.max,
       currency: salary.currency,

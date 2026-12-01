@@ -8,6 +8,7 @@ const connection = new Redis(process.env.REDIS_URL!, {
 
 export const ingestionQueue = new Queue("ingestion", {
   connection,
+  prefix: process.env.QUEUE_PREFIX || "bull",
   defaultJobOptions: {
     attempts: 3,
     backoff: { type: "exponential", delay: 5000 },
@@ -18,6 +19,7 @@ export const ingestionQueue = new Queue("ingestion", {
 
 export const matchingQueue = new Queue("matching", {
   connection,
+  prefix: process.env.QUEUE_PREFIX || "bull",
   defaultJobOptions: {
     attempts: 3,
     backoff: { type: "exponential", delay: 2000 },
@@ -28,6 +30,7 @@ export const matchingQueue = new Queue("matching", {
 
 export const dispatchQueue = new Queue("dispatch", {
   connection,
+  prefix: process.env.QUEUE_PREFIX || "bull",
   defaultJobOptions: {
     attempts: 5,
     backoff: { type: "exponential", delay: 3000 },
@@ -38,6 +41,7 @@ export const dispatchQueue = new Queue("dispatch", {
 
 export const aiQueue = new Queue("ai", {
   connection,
+  prefix: process.env.QUEUE_PREFIX || "bull",
   defaultJobOptions: {
     attempts: 2,
     backoff: { type: "fixed", delay: 10000 },
@@ -48,6 +52,7 @@ export const aiQueue = new Queue("ai", {
 
 export const schedulerQueue = new Queue("scheduler", {
   connection,
+  prefix: process.env.QUEUE_PREFIX || "bull",
   defaultJobOptions: {
     attempts: 1,
     removeOnComplete: 50,

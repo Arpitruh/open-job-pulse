@@ -5,6 +5,7 @@ import { validateSource } from "@ojp/queue/src/source-policy";
 import { GreenhouseScraper } from "../scrapers/greenhouse.scraper";
 import { LeverScraper } from "../scrapers/lever.scraper";
 import { RssScraper } from "../scrapers/rss.scraper";
+import { AshbyScraper } from "../scrapers/ashby.scraper";
 import { WorkdayScraper } from "../scrapers/workday.scraper";
 import { RobotsDisallowedError } from "../scrapers/robots.checker";
 import type { RunScraperJob } from "@ojp/queue";
@@ -27,6 +28,8 @@ function buildScraper(config: any) {
       return new LeverScraper(scraperConfig);
     case "RSS_ATOM":
       return new RssScraper(scraperConfig);
+    case "ASHBY":
+      return new AshbyScraper(scraperConfig);
     case "WORKDAY":
       return new WorkdayScraper(scraperConfig);
     default:
@@ -124,6 +127,7 @@ export const ingestionWorker = new Worker(
   },
   {
     connection: redisConnection,
+    prefix: process.env.QUEUE_PREFIX || "bull",
     concurrency: 5,
     limiter: { max: 20, duration: 60_000 },
   }

@@ -65,6 +65,7 @@ export class GreenhouseScraper extends BaseScraper {
       jobTitle: job.title,
       locationRaw: locationText,
       workMode: this.detectWorkMode(locationText, description, workplaceHint),
+      employmentHint: (job.metadata ?? []).filter(m => /employment|commitment|time type/i.test(m.name)).map(m => String(m.value ?? "")).join(" "),
       baseSalaryMin: salary.min,
       baseSalaryMax: salary.max,
       currency: salary.currency,

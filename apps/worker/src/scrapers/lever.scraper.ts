@@ -83,6 +83,7 @@ export class LeverScraper extends BaseScraper {
       companyName: titleCase(this.extractCompanySlug(this.config.sourceUrl)),
       jobTitle: job.text,
       locationRaw: locationText,
+      employmentHint: job.categories?.commitment,
       workMode: this.detectWorkMode(
         `${locationText} ${job.categories?.commitment ?? ""}`,
         description,

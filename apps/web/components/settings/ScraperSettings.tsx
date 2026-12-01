@@ -33,6 +33,8 @@ interface Props {
 }
 
 const SUGGESTED_SOURCES = [
+  { label: "Ashby", adapterType: "ASHBY", sourceUrl: "https://api.ashbyhq.com/posting-api/job-board/Ashby" },
+  { label: "Remote programming jobs", adapterType: "RSS_ATOM", sourceUrl: "https://weworkremotely.com/categories/remote-programming-jobs.rss" },
   { label: "Stripe", adapterType: "GREENHOUSE", sourceUrl: "https://boards-api.greenhouse.io/v1/boards/stripe/jobs" },
   { label: "Cloudflare", adapterType: "GREENHOUSE", sourceUrl: "https://boards-api.greenhouse.io/v1/boards/cloudflare/jobs" },
 ];
@@ -42,12 +44,14 @@ const ADAPTER_TYPES = [
   { value: "LEVER", label: "Lever" },
   { value: "RSS_ATOM", label: "RSS / Atom Feed" },
   { value: "WORKDAY", label: "Workday" },
+  { value: "ASHBY", label: "Ashby" },
 ];
 
 const URL_PLACEHOLDERS: Record<string, string> = {
   GREENHOUSE: "e.g. https://boards.greenhouse.io/stripe",
   LEVER: "e.g. https://jobs.lever.co/netflix",
   RSS_ATOM: "e.g. https://weworkremotely.com/categories/remote-programming-jobs.rss",
+  ASHBY: "e.g. https://jobs.ashbyhq.com/Ashby",
   WORKDAY: "e.g. https://zeissgroup.wd3.myworkdayjobs.com/External?q=frontend",
 };
 

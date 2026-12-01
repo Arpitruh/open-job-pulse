@@ -1,5 +1,7 @@
 "use client";
 
+import { salaryLabel } from "@ojp/queue/src/job-metadata";
+
 import { useState, useRef, useEffect } from "react";
 import {
   X,
@@ -172,13 +174,9 @@ async function handleGenerateCoverLetter() {
               <MapPin className="w-3.5 h-3.5" />
               {jobListing.workMode.replace("_", " ")}
             </span>
-            {jobListing.baseSalaryMin && (
+            {(jobListing.baseSalaryMin != null || jobListing.baseSalaryMax != null) && (
               <span className="flex items-center gap-1 text-xs text-gray-500">
-                <DollarSign className="w-3.5 h-3.5" />
-                {Math.round(jobListing.baseSalaryMin / 1000)}k
-                {jobListing.baseSalaryMax &&
-                  `–${Math.round(jobListing.baseSalaryMax / 1000)}k`}{" "}
-                {jobListing.currency}
+                {salaryLabel(jobListing.baseSalaryMin, jobListing.baseSalaryMax, jobListing.currency)}
               </span>
             )}
             <span className="flex items-center gap-1 text-xs text-gray-400 ml-auto">
@@ -241,7 +239,7 @@ async function handleGenerateCoverLetter() {
           {activeTab === "details" && (
             <div className="p-6 space-y-5">
               {/* Match score breakdown */}
-              {match.scoreBreakdown && (
+              {match.scoreBreakdown?.unscored ? <p className="text-sm text-gray-500">This job was saved manually. A compatibility score is not available yet.</p> : match.scoreBreakdown && (
                 <div>
                   <h3 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">
                     Match Breakdown

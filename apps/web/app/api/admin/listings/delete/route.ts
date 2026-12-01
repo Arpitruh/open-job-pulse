@@ -21,7 +21,7 @@ export async function POST(req: NextRequest) {
 
   await db.$transaction([
     db.jobListing.deleteMany({
-      where: { id: { in: body.ids } },
+      where: { ownerUserId: null, id: { in: body.ids } },
     }),
     db.adminAuditLog.create({
       data: {

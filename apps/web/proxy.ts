@@ -20,6 +20,7 @@ export async function proxy(req: NextRequest) {
   if (
     pathname.startsWith("/dashboard") ||
     pathname.startsWith("/kanban") ||
+    pathname.startsWith("/discover") ||
     pathname.startsWith("/skills-gap") ||
     pathname.startsWith("/settings") ||
     pathname.startsWith("/analytics")
@@ -44,6 +45,7 @@ export const config = {
   matcher: [
     "/dashboard/:path*",
     "/kanban/:path*",
+    "/discover/:path*",
     "/skills-gap/:path*",
     "/settings/:path*",
     "/analytics/:path*",

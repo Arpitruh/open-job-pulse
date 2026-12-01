@@ -24,7 +24,7 @@ export async function POST(req: NextRequest) {
 
   await db.$transaction([
     db.jobListing.updateMany({
-      where: { id: { in: body.ids } },
+      where: { ownerUserId: null, id: { in: body.ids } },
       data: {
         isFlagged: true,
         flagReason: body.reason,

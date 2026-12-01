@@ -27,6 +27,7 @@ export const dispatchWorker = new Worker(
   },
   {
     connection: redisConnection,
+    prefix: process.env.QUEUE_PREFIX || "bull",
     concurrency: 10,
     limiter: { max: 50, duration: 60_000 },
   }

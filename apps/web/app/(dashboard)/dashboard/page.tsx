@@ -82,8 +82,8 @@ export default async function DashboardPage() {
             <div className="flex flex-col items-center justify-center py-12 text-center px-6">
               <Briefcase className="w-10 h-10 text-gray-300 mb-3" />
               <p className="text-gray-500 font-medium text-sm">No matches yet</p>
-              <p className="text-gray-400 text-xs mt-1">Configure your scrapers to start discovering jobs</p>
-              <Link href="/settings/scrapers" className="mt-4 text-sm bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700">Set Up Scrapers</Link>
+              <p className="text-gray-400 text-xs mt-1">Browse connected sources or add a job link manually</p>
+              <Link href="/discover" className="mt-4 text-sm bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700">Discover Jobs</Link>
             </div>
           ) : (
             <div className="divide-y divide-gray-50">
@@ -96,7 +96,7 @@ export default async function DashboardPage() {
                     </div>
                     <div className="flex-shrink-0 text-right">
                       <div className="text-xs font-bold px-2 py-1 rounded-full bg-blue-100 text-blue-700">
-                        {Math.round(match.similarityScore * 100)}% match
+                        {(match.scoreBreakdown as { unscored?: boolean } | null)?.unscored ? "Not yet scored" : `${Math.round(match.similarityScore * 100)}% match`}
                       </div>
                       <p className="text-xs text-gray-400 mt-1">{formatDistanceToNow(match.createdAt, { addSuffix: true })}</p>
                     </div>

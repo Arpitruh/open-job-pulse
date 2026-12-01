@@ -3,6 +3,7 @@ import { db } from "@ojp/db";
 import { checkRobots } from "./robots.checker";
 import crypto from "crypto";
 import { safeHttpConfig } from "../lib/safe-http";
+import { companyKey, inferEmploymentType, inferExperienceLevel } from "@ojp/queue/src/job-metadata";
 import { safePublicUrl } from "@ojp/queue/src/source-policy";
 import {
   detectWorkMode,
@@ -27,6 +28,8 @@ export interface RawJobListing {
   jobTitle: string;
   locationRaw: string;
   workMode: WorkMode;
+  employmentHint?: string;
+  deadlineAt?: Date;
   baseSalaryMin?: number;
   baseSalaryMax?: number;
   currency?: string;
@@ -190,7 +193,7 @@ export abstract class BaseScraper {
         result.errors++;
         continue;
       }
-      try { safePublicUrl(raw.applyUrl); } catch { result.errors++; continue; }
+      try { const url = safePublicUrl(raw.applyUrl); url.hash = ""; raw.applyUrl = url.toString(); } catch { result.errors++; continue; }
       const postedAt = toValidDate(raw.postedAt);
       if (postedAt && cutoff && postedAt.getTime() < cutoff) {
         result.stale++;
@@ -223,21 +226,32 @@ export abstract class BaseScraper {
       const batch = candidates.slice(i, i + DB_BATCH);
       const existing = await db.jobListing.findMany({
         where: {
+          ownerUserId: null,
           OR: [
             { contentHash: { in: batch.map((c) => c.contentHash) } },
             { applyUrl: { in: batch.map((c) => c.applyUrl) } },
           ],
         },
-        select: { contentHash: true, applyUrl: true },
+        select: { id: true, contentHash: true, applyUrl: true, employmentType: true, experienceLevel: true },
       });
-      const known = new Set<string>();
-      for (const e of existing) {
-        known.add(e.contentHash);
-        known.add(e.applyUrl);
-      }
+      const known = new Map(existing.flatMap(e => [[e.contentHash, e], [e.applyUrl, e]] as const));
+      const observedAt = new Date();
+      if (existing.length) await db.jobListing.updateMany({
+        where: { id: { in: existing.map(e => e.id) }, ownerUserId: null },
+        data: { lastSeenAt: observedAt },
+      });
 
       for (const listing of batch) {
-        if (known.has(listing.contentHash) || known.has(listing.applyUrl)) {
+        const duplicate = known.get(listing.contentHash) ?? known.get(listing.applyUrl);
+        const employmentType = inferEmploymentType(listing.jobTitle, listing.employmentHint);
+        const experienceLevel = inferExperienceLevel(listing.jobTitle);
+        if (duplicate) {
+          if ((duplicate.employmentType === "UNKNOWN" && employmentType !== "UNKNOWN") || (duplicate.experienceLevel === "UNKNOWN" && experienceLevel !== "UNKNOWN")) {
+            await db.jobListing.update({ where: { id: duplicate.id }, data: {
+              ...(employmentType !== "UNKNOWN" ? { employmentType } : {}),
+              ...(experienceLevel !== "UNKNOWN" ? { experienceLevel } : {}),
+            }});
+          }
           result.skipped++;
           continue;
         }
@@ -246,12 +260,14 @@ export abstract class BaseScraper {
             data: {
               contentHash: listing.contentHash,
               companyName: listing.companyName,
+              companyKey: companyKey(listing.companyName),
+              employmentType, experienceLevel, lastSeenAt: observedAt, deadlineAt: listing.deadlineAt,
               jobTitle: listing.jobTitle,
               locationRaw: listing.locationRaw,
               workMode: listing.workMode,
               baseSalaryMin: listing.baseSalaryMin,
               baseSalaryMax: listing.baseSalaryMax,
-              currency: listing.currency ?? "USD",
+              currency: listing.currency ?? null,
               applyUrl: listing.applyUrl,
               sourcePortal: listing.sourcePortal,
               descriptionRaw: listing.descriptionRaw,

@@ -36,8 +36,8 @@ export default async function AdminOverviewPage() {
     db.subscription.count({ where: { status: "TRIALING" } }),
     db.subscription.count({ where: { status: "PAST_DUE" } }),
     db.subscription.count({ where: { status: "CANCELLED" } }),
-    db.jobListing.count(),
-    db.jobListing.count({ where: { isFlagged: true } }),
+    db.jobListing.count({ where: { ownerUserId: null } }),
+    db.jobListing.count({ where: { isFlagged: true, ownerUserId: null } }),
     db.scraperConfig.count({
       where: { consecutiveFails: { gte: 3 }, enabled: true },
     }),

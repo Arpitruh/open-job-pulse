@@ -16,7 +16,7 @@ export default async function AdminListingsPage({
   const page = parseInt(params.page ?? "1");
   const pageSize = 25;
   const flaggedOnly = params.flagged === "true";
-  const where: any = {};
+  const where: any = { ownerUserId: null,};
   if (flaggedOnly) where.isFlagged = true;
 
   const [listings, total] = await Promise.all([

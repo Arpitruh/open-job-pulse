@@ -1,0 +1,46 @@
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const { companyKey, inferEmploymentType, inferExperienceLevel, salaryLabel } = require("@ojp/queue/src/job-metadata");
+const { validateSource } = require("@ojp/queue/src/source-policy");
+const { readFilters, filterQuery, discoveryWhere, discoveryOrder } = require("../../web/lib/discovery-filters.ts");
+const { ashbyBoardId, AshbyScraper } = require("../src/scrapers/ashby.scraper.ts");
+
+test("structured employment and title estimates don't guess unspecified values", () => {
+  assert.equal(inferEmploymentType("Developer", "FullTime"), "FULL_TIME");
+  assert.equal(inferEmploymentType("Freelance designer"), "FREELANCE");
+  assert.equal(inferEmploymentType("Software engineer"), "UNKNOWN");
+  assert.equal(inferExperienceLevel("Senior engineer"), "SENIOR");
+  assert.equal(inferExperienceLevel("Developer"), "UNKNOWN");
+  assert.equal(companyKey("  Example   Company "), "example company");
+  assert.equal(salaryLabel(1200000, 1800000, "INR"), "₹12L – ₹18L / yr");
+});
+test("Ashby supports public boards but rejects spoofed hosts", () => {
+  assert.equal(ashbyBoardId("https://jobs.ashbyhq.com/Ashby"), "Ashby");
+  assert.equal(ashbyBoardId("https://api.ashbyhq.com/posting-api/job-board/Ashby"), "Ashby");
+  assert.throws(() => validateSource("ASHBY", "https://jobs.ashbyhq.com.attacker.org/Ashby"));
+});
+test("Ashby normalizes disclosed annual compensation and secondary locations", () => {
+  const scraper = new AshbyScraper({ id: "test", sourceUrl: "https://jobs.ashbyhq.com/Ashby" });
+  const item = scraper.normalize({ title: "Engineer", jobUrl: "https://jobs.ashbyhq.com/Ashby/test", location: "London", secondaryLocations: [{ location: "Bengaluru" }], workplaceType: "Remote", employmentType: "FullTime", compensation: { summaryComponents: [{ compensationType: "Salary", interval: "1 YEAR", currencyCode: "INR", minValue: 1200000, maxValue: 2400000 }] } });
+  assert.equal(item.baseSalaryMin, 1200000);
+  assert.equal(item.currency, "INR");
+  assert.ok(item.locationRaw.includes("Bengaluru"));
+  assert.equal(item.employmentHint,"FullTime");
+});
+test("search predicates enforce owner scope and annual INR, even with stored filters", () => {
+  const filters = readFilters({ q: "software engineer", india: "1", minLpa: "12", watch: "1", mode: "REMOTE" });
+  const where = discoveryWhere(filters, "user-a", ["acme"], new Date("2026-12-01"));
+  assert.deepEqual(where.AND[0], { isFlagged: false, OR: [{ ownerUserId: null }, { ownerUserId: "user-a" }] });
+  assert.ok(where.AND.some(v => v.currency === "INR" && v.OR[0].baseSalaryMax.gte === 1200000));
+  assert.ok(where.AND.some(v => v.companyKey?.in?.includes("acme")));
+  assert.deepEqual(readFilters(Object.fromEntries(new URLSearchParams(filterQuery(filters).slice(1)))), filters);
+  assert.ok(discoveryOrder(readFilters({sort:"salary"}))[0].baseSalaryMax);
+});
+test("stale jobs are hidden by default while explicit stale toggle retains private scope", () => {
+  const d = new Date("2026-12-01T00:00:00Z");
+  const normal = discoveryWhere(readFilters({}),"owner",[],d);
+  const expanded = discoveryWhere(readFilters({stale:"1"}),"owner",[],d);
+  assert.equal(normal.AND.length,3);
+  assert.equal(expanded.AND.length,1);
+  assert.equal(normal.AND[1].OR[1].lastSeenAt.gte.toISOString(),"2026-11-01T00:00:00.000Z");
+});
