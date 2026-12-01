@@ -37,9 +37,7 @@ function buildScraper(config: any) {
   }
 }
 
-export const ingestionWorker = new Worker(
-  "ingestion",
-  async (job: Job<RunScraperJob>) => {
+export async function processIngestionJob(job: Pick<Job<RunScraperJob>, "data">) {
     const { scraperConfigId } = job.data;
 
     // Fetch full config from DB
@@ -124,7 +122,12 @@ export const ingestionWorker = new Worker(
 
       if (!isBotBlocked) throw err; // Re-throw for BullMQ retry
     }
-  },
+}
+
+export function createIngestionWorker() {
+const ingestionWorker = new Worker<RunScraperJob>(
+  "ingestion",
+  processIngestionJob,
   {
     connection: redisConnection,
     prefix: process.env.QUEUE_PREFIX || "bull",
@@ -140,3 +143,5 @@ ingestionWorker.on("completed", (job) => {
 ingestionWorker.on("failed", (job, err) => {
   console.error(`[Ingestion Worker] ✗ ${job?.id}:`, err.message);
 });
+return ingestionWorker;
+}

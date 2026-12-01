@@ -73,9 +73,7 @@ function matchesTargetTitles(
   return { matches: matched.length > 0, matched };
 }
 
-export const matchingWorker = new Worker(
-  "matching",
-  async (job: Job<MatchJobsJob>) => {
+export async function processMatchingJob(job: Pick<Job<MatchJobsJob>, "data">) {
     const { jobListingId, profileUserId } = job.data;
     if ("revision" in job.data) {
       const data = job.data;
@@ -268,7 +266,12 @@ export const matchingWorker = new Worker(
     console.log(
       `[Matching] ${listing.jobTitle} @ ${listing.companyName}: ${matchesCreated} matches`,
     );
-  },
+}
+
+export function createMatchingWorker() {
+const matchingWorker = new Worker<MatchJobsJob>(
+  "matching",
+  processMatchingJob,
   {
     connection: redisConnection,
     prefix: process.env.QUEUE_PREFIX || "bull",
@@ -283,3 +286,5 @@ matchingWorker.on("completed", (job) => {
 matchingWorker.on("failed", (job, err) => {
   console.error(`[Matching Worker] ✗ ${job?.id}:`, err.message);
 });
+return matchingWorker;
+}

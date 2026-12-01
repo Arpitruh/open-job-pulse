@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { CheckCircle2, XCircle, AlertTriangle, Clock, Play, Power, RefreshCw } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import { useRouter } from "next/navigation";
+import type { BatchReport } from "@ojp/queue/src/worker-health";
 
 interface Scraper {
   id: string; label: string; adapterType: string; sourceUrl: string;
@@ -20,10 +21,12 @@ function StatusIcon({ status, fails }: { status: string | null; fails: number })
   return <Clock className="w-4 h-4 text-gray-400" />;
 }
 
-export default function ScraperHealth({ scrapers, workerHeartbeat, redisConnected }: {
+export default function ScraperHealth({ scrapers, workerHeartbeat, redisConnected, workerBatch, batchActive }: {
   scrapers: Scraper[];
   workerHeartbeat: string | null;
   redisConnected: boolean;
+  workerBatch: BatchReport | null;
+  batchActive: boolean;
 }) {
   const router = useRouter();
   const [togglingId, setTogglingId] = useState<string | null>(null);
@@ -54,6 +57,8 @@ export default function ScraperHealth({ scrapers, workerHeartbeat, redisConnecte
   const heartbeatValid = !!heartbeatDate && !Number.isNaN(heartbeatDate.getTime()) &&
     Date.now() - heartbeatDate.getTime() < 90_000;
 
+  const batchDate = workerBatch?.finishedAt ? new Date(workerBatch.finishedAt) : null;
+  const recentBatch = !!batchDate && Date.now() - batchDate.getTime() < 90 * 60_000;
   return (
     <div className="max-w-6xl mx-auto space-y-5">
       <div>
@@ -63,13 +68,18 @@ export default function ScraperHealth({ scrapers, workerHeartbeat, redisConnecte
       <div className="rounded-xl border border-gray-200 bg-white p-4">
         <h2 className="font-semibold text-gray-900 text-sm">Background worker readiness</h2>
         <p className="mt-1 text-sm text-gray-700">
-          Redis: {redisConnected ? "Connected" : "Unavailable"} · Worker: {heartbeatValid ? "Heartbeat active" : "No recent heartbeat"}
+          Redis: {redisConnected ? "Connected" : "Unavailable"} · Worker: {heartbeatValid ? (batchActive ? "Batch active" : "Persistent worker active") : recentBatch ? "Scheduled batch idle" : "No recent heartbeat"}
         </p>
         <p className="mt-1 text-xs text-gray-500">
           {heartbeatDate && !Number.isNaN(heartbeatDate.getTime())
             ? `Last worker heartbeat: ${formatDistanceToNow(heartbeatDate, { addSuffix: true })}`
             : "No worker heartbeat recorded. The worker may be offline, misconfigured, or not yet deployed."}
         </p>
+        {workerBatch && <div className="mt-3 rounded-lg bg-gray-50 p-3 text-xs space-y-1">
+          <div className="font-medium text-gray-800">Last batch: <span className="capitalize">{workerBatch.status}</span>{batchDate ? ` · ${formatDistanceToNow(batchDate, { addSuffix: true })}` : " · start recorded"}</div>
+          <div className="text-gray-600">Scheduled sources: {workerBatch.scheduled} · Completed queue jobs: {workerBatch.completed} · Failed jobs: {workerBatch.failed} · Source failures: {workerBatch.sourcesFailed ?? "—"} · Remaining: {workerBatch.remaining ?? "—"}</div>
+          {!recentBatch && !heartbeatValid && <p className="text-amber-700">No recent completed batch. Check the scheduler or worker logs.</p>}
+        </div>}
       </div>
       <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
         <table className="w-full text-sm">

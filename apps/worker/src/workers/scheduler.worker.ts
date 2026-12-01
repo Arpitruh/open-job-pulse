@@ -1,6 +1,7 @@
 import cron, { type ScheduledTask } from "node-cron";
 import { ingestionQueue, aiQueue, matchingQueue } from "@ojp/queue";
 import { db } from "@ojp/db";
+import { reconcileMatching } from "../lib/batch-maintenance";
 
 // Keep exactly one cron task per scraper. Refreshes reconcile schedules rather
 // than registering another copy of every task on each hourly reload.
@@ -130,26 +131,6 @@ cron.schedule("*/5 * * * *", async () => {
 });
 
 // Bounded recovery of incomplete embedding/matching work after restarts or failed submissions.
-async function reconcileMatching() {
-  const bucket = Math.floor(Date.now() / 3600000);
-  const profiles = await db.$queryRaw<Array<{ userId: string; updatedAt: Date }>>`
-    SELECT "userId", "updatedAt" FROM user_profiles
-    WHERE "profileVector384" IS NULL AND "embeddingEngine" = 'LOCAL_MINILM'
-      AND (cardinality("targetTitles") > 0 OR cardinality("parsedSkills") > 0 OR coalesce("rawResumeText", '') <> '' OR coalesce(headline, '') <> '')
-    ORDER BY "updatedAt" DESC LIMIT 50
-  `;
-  for (const p of profiles) await matchingQueue.add("rematch-profile", {
-    profileUserId: p.userId, revision: p.updatedAt.toISOString(),
-  }, { jobId: `profile-recovery-${p.userId}-${bucket}` });
-  const listings = await db.$queryRaw<Array<{ id: string }>>`
-    SELECT id FROM job_listings WHERE "listingVector384" IS NULL AND NOT "isFlagged"
-    AND ("lastSeenAt" >= now() - interval '30 days' OR "ownerUserId" IS NOT NULL) ORDER BY "discoveredAt" DESC LIMIT 100
-  `;
-  await matchingQueue.addBulk(listings.map(l => ({
-    name: "recover-listing", data: { jobListingId: l.id, refresh: true },
-    opts: { jobId: `listing-recovery-${l.id}-${bucket}` },
-  })));
-}
 cron.schedule("15 * * * *", () => { void reconcileMatching().catch(console.error); });
 
 // Start immediately

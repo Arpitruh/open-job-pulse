@@ -6,6 +6,8 @@
     "dev": "ts-node-dev --respawn --transpile-only src/index.ts",
     "build": "tsc",
     "start": "ts-node --transpile-only src/index.ts",
+    "start:batch": "ts-node --transpile-only src/run-batch.ts",
+    "smoke:ingestion": "ts-node --transpile-only src/smoke-ingestion.ts",
     "type-check": "tsc --noEmit",
     "test": "node -r ts-node/register/transpile-only --test test/*.test.cjs"
   },

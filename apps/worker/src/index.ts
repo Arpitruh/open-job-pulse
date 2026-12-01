@@ -1,5 +1,5 @@
-import { ingestionWorker } from "./workers/ingestion.worker";
-import { matchingWorker } from "./workers/matching.worker";
+import { createIngestionWorker } from "./workers/ingestion.worker";
+import { createMatchingWorker } from "./workers/matching.worker";
 import { dispatchWorker } from "./workers/dispatch.worker";
 import { aiWorker } from "./workers/ai.worker";
 import "./workers/scheduler.worker";
@@ -7,10 +7,14 @@ import "./email/digest";
 import { bot } from "./telegram/bot";
 import { redisConnection, ingestionQueue, matchingQueue, dispatchQueue, aiQueue, schedulerQueue } from "@ojp/queue";
 import { db } from "@ojp/db";
+import { workerHealthKeys } from "@ojp/queue/src/worker-health";
+
+const ingestionWorker = createIngestionWorker();
+const matchingWorker = createMatchingWorker();
 
 // A short-lived Redis heartbeat lets administrators distinguish an online worker
 // from a healthy web deployment. No public endpoint or user data is involved.
-const HEARTBEAT_KEY = "ojp:worker:heartbeat";
+const HEARTBEAT_KEY = workerHealthKeys().heartbeat;
 const HEARTBEAT_TTL_SECONDS = 90;
 let heartbeatTimer: ReturnType<typeof setInterval> | undefined;
 let telegramStarted = false;

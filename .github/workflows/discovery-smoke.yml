@@ -1,0 +1,66 @@
+name: Discovery pipeline smoke test
+on:
+  push:
+    branches: [phase3/worker-operations]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: discovery-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: ojp_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci -d ojp_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/ojp_ci
+      DIRECT_URL: postgresql://ci:ci@127.0.0.1:5432/ojp_ci
+      REDIS_URL: redis://127.0.0.1:6379
+      QUEUE_PREFIX: ojp-ci-${{ github.run_id }}-${{ github.run_attempt }}
+      OJP_SMOKE_DISPOSABLE: "1"
+      MODEL_CACHE_DIR: ${{ runner.temp }}/ojp-model-cache
+      OJP_REQUIRE_VECTORS: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm ci --onnxruntime-node-install-cuda=skip
+      - run: npm run db:generate --workspace=@ojp/db
+      - run: npm run db:migrate:prod --workspace=@ojp/db
+      - run: npm run test --workspace=@ojp/worker
+      - name: Empty queue batch execution and shutdown
+        run: npm run start:batch --workspace=@ojp/worker
+        env:
+          WORKER_BATCH_SECONDS: "30"
+      - name: Real source ingestion, repeated run, matching and vectors
+        run: npm run smoke:ingestion --workspace=@ojp/worker
