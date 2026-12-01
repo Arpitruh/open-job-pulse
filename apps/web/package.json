@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "npm run db:generate --workspace=@ojp/db && node ../../scripts/qa-discovery-preview.cjs && node ../../scripts/qa-tracker-preview.cjs && node ../../scripts/qa-fit-preview.cjs && node ../../scripts/qa-sources-preview.cjs && node ../../scripts/qa-alerts-preview.cjs && node ../../scripts/qa-planner-preview.cjs && node ../../scripts/qa-security-preview.cjs && next build",
+    "build": "npm run db:generate --workspace=@ojp/db && node ../../scripts/qa-discovery-preview.cjs && node ../../scripts/qa-tracker-preview.cjs && node ../../scripts/qa-fit-preview.cjs && node ../../scripts/qa-sources-preview.cjs && node ../../scripts/qa-alerts-preview.cjs && node ../../scripts/qa-planner-preview.cjs && node ../../scripts/qa-security-preview.cjs && node ../../scripts/qa-performance-preview.cjs && next build",
     "start": "next start",
     "lint": "next lint",
     "type-check": "tsc --noEmit"

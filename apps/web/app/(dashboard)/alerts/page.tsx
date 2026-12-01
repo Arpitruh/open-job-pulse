@@ -1,5 +1,4 @@
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
+import { getPageSession } from "@/lib/server-session";
 import { db } from "@ojp/db";
 import { redirect } from "next/navigation";
 import Link from "next/link";
@@ -13,7 +12,7 @@ import { SaveJobButton } from "@/components/discovery/DiscoveryActions";
 
 const PAGE = 25;
 export default async function AlertsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const session = await getServerSession(authOptions);
+  const session = await getPageSession();
   if (!session?.user?.id) redirect("/login");
   const userId = session.user.id;
   const params = await searchParams;

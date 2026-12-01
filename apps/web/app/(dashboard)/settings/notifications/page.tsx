@@ -1,11 +1,10 @@
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
+import { getPageSession } from "@/lib/server-session";
 import { db } from "@ojp/db";
 import { redirect } from "next/navigation";
 import NotificationSettings from "@/components/settings/NotificationSettings";
 
 export default async function NotificationsPage() {
-  const session = await getServerSession(authOptions);
+  const session = await getPageSession();
   if (!session?.user?.id) redirect("/login");
 
   const [profile, user] = await Promise.all([

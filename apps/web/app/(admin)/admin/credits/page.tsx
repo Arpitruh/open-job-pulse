@@ -1,11 +1,10 @@
 import { db } from "@ojp/db";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
+import { getPageSession } from "@/lib/server-session";
 import { redirect } from "next/navigation";
 import { format } from "date-fns";
 
 export default async function AdminCreditsPage() {
-  const session = await getServerSession(authOptions);
+  const session = await getPageSession();
   if (!session?.user?.id || session.user.role !== "ADMIN") redirect("/dashboard");
 
   const [recentTransactions, featureBreakdown, totalDeducted, totalGranted] =

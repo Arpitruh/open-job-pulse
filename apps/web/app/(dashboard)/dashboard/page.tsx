@@ -1,6 +1,7 @@
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
+import { getPageSession } from "@/lib/server-session";
 import { db } from "@ojp/db";
+import { getDashboardContext } from "@/lib/dashboard-context";
+import { trackerWhere } from "@/lib/tracker";
 import { redirect } from "next/navigation";
 import { Briefcase, Send, Users, Trophy, Zap, ArrowRight, Clock, AlertTriangle } from "lucide-react";
 import Link from "next/link";
@@ -9,19 +10,18 @@ import { reminderWhere, sourceDeadlineWhere } from "@/lib/application-planner";
 import { formatDistanceToNow } from "date-fns";
 
 export default async function DashboardPage() {
-  const session = await getServerSession(authOptions);
+  const session = await getPageSession();
   if (!session?.user?.id) redirect("/login");
   const userId = session.user.id;
 
   const now = new Date();
-  const [stats, recentMatches, subscription, profile, dueReminders, sourceDeadlines] = await Promise.all([
-    db.jobMatch.groupBy({ by: ["status"], where: { userId }, _count: { status: true } }),
+  const [stats, recentMatches, { subscription, profile }, dueReminders, sourceDeadlines] = await Promise.all([
+    db.jobMatch.groupBy({ by: ["status"], where: trackerWhere(userId), _count: { status: true } }),
     db.jobMatch.findMany({
-      where: { userId }, orderBy: { createdAt: "desc" }, take: 5,
+      where: trackerWhere(userId), orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 5,
       include: { jobListing: { select: { companyName: true, jobTitle: true, workMode: true, baseSalaryMin: true, baseSalaryMax: true, currency: true, sourcePortal: true } } },
     }),
-    db.subscription.findUnique({ where: { userId }, include: { plan: true } }),
-    db.userProfile.findUnique({ where: { userId }, select: { creditBalance: true, parsedSkills: true, targetTitles: true, aiApiKey: true } }),
+    getDashboardContext(userId),
     db.applicationEvent.count({ where: reminderWhere(userId,now) }),
     db.jobMatch.count({ where: sourceDeadlineWhere(userId,now) }),
   ]);
@@ -65,7 +65,7 @@ export default async function DashboardPage() {
         <h1 className="text-xl font-bold text-gray-900 mb-4">Your Job Search</h1>
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
           {statCards.map((card) => (
-            <Link key={card.label} href={card.href} className="bg-white rounded-xl border border-gray-200 p-5 hover:border-blue-200 hover:shadow-sm transition-all group">
+            <Link key={card.label} href={card.href} className="bg-white rounded-xl border border-gray-200 p-3 sm:p-5 hover:border-blue-200 hover:shadow-sm transition-all group">
               <div className="flex items-center justify-between mb-3">
                 <div className={`p-2 rounded-lg ${card.color}`}><card.icon className="w-4 h-4" /></div>
                 <ArrowRight className="w-4 h-4 text-gray-300 group-hover:text-blue-400 transition-colors" />

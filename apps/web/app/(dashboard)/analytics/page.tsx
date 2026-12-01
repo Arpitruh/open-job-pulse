@@ -1,11 +1,10 @@
-import { getServerSession } from "next-auth";
 import { redirect } from "next/navigation";
 import Link from "next/link";
-import { authOptions } from "@/lib/auth";
+import { getPageSession } from "@/lib/server-session";
 import { db } from "@ojp/db";
 import { trackerWhere } from "@/lib/tracker";
 import { eventWhere, reminderWhere } from "@/lib/application-planner";
-import { historicalStageWhere, ratio } from "@/lib/application-analytics";
+import { loadPipelineSummary, ratio } from "@/lib/application-analytics";
 import { fitLabel } from "@ojp/queue/src/job-fit";
 
 const stages = [
@@ -22,7 +21,7 @@ function percent(part: number, total: number) {
 }
 
 export default async function AnalyticsPage() {
-  const session = await getServerSession(authOptions);
+  const session = await getPageSession();
   if (!session?.user?.id) redirect("/login");
 
   // Every query is scoped to the current session. Never expose global job data.
@@ -30,18 +29,11 @@ export default async function AnalyticsPage() {
   const now = new Date();
   const since = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
   const scope=trackerWhere(userId);
-  const [grouped, total, recentCount, score, recent, applied, interviewed, offered, interviewsAmongApplied, offersAmongInterviews, recentlyApplied, dueReminders, eventGroups] = await Promise.all([
-    db.jobMatch.groupBy({
-      by: ["status"],
-      where: scope,
-      _count: { _all: true },
-    }),
-    db.jobMatch.count({ where: scope }),
-    db.jobMatch.count({ where: { ...scope, createdAt: { gte: since } } }),
-    db.$queryRaw<Array<{ average: number | null }>>`SELECT AVG(m."similarityScore")::double precision AS average FROM job_matches m JOIN job_listings j ON j.id=m."jobListingId" WHERE m."userId" = ${userId} AND (j."ownerUserId" IS NULL OR j."ownerUserId"=${userId}) AND COALESCE(m."scoreBreakdown"->>'unscored', 'false') <> 'true' AND COALESCE(m."scoreBreakdown"->>'blocked', 'false') <> 'true'`,
+  const [summary, recent, dueReminders, eventGroups] = await Promise.all([
+    loadPipelineSummary(db,userId,since,now),
     db.jobMatch.findMany({
       where: scope,
-      orderBy: { updatedAt: "desc" },
+      orderBy: [{ updatedAt: "desc" }, { id:"desc" }],
       take: 6,
       select: {
         id: true,
@@ -51,20 +43,14 @@ export default async function AnalyticsPage() {
         jobListing: { select: { jobTitle: true, companyName: true } },
       },
     }),
-    db.jobMatch.count({where:historicalStageWhere(userId,"APPLIED")}),
-    db.jobMatch.count({where:historicalStageWhere(userId,"INTERVIEWING")}),
-    db.jobMatch.count({where:historicalStageWhere(userId,"OFFER_RECEIVED")}),
-    db.jobMatch.count({where:historicalStageWhere(userId,"APPLIED","INTERVIEWING")}),
-    db.jobMatch.count({where:historicalStageWhere(userId,"INTERVIEWING","OFFER_RECEIVED")}),
-    db.jobMatch.count({where:{...scope,appliedAt:{gte:since,lte:now}}}),
     db.applicationEvent.count({where:reminderWhere(userId,now)}),
     db.applicationEvent.groupBy({by:["kind","status"],where:eventWhere(userId),_count:{_all:true}}),
   ]);
 
-  const counts = new Map(grouped.map((item) => [item.status, item._count._all]));
+  const {total,recentCount,average:avgScore,applied,interviewed,offered,interviewsAmongApplied,offersAmongInterviews,recentlyApplied}=summary;
+  const counts = new Map(Object.entries(summary.counts));
   const progressed = (counts.get("APPLIED") ?? 0) +
     (counts.get("INTERVIEWING") ?? 0) + (counts.get("OFFER_RECEIVED") ?? 0);
-  const avgScore = score[0]?.average ?? null;
   const eventCount=(kind:string,status:string)=>eventGroups.find(e=>e.kind===kind&&e.status===status)?._count._all??0;
   const interviewRate=ratio(interviewsAmongApplied,applied),offerRate=ratio(offersAmongInterviews,interviewed);
 

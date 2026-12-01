@@ -43,6 +43,8 @@ interface Props {
   onNotesSave: (matchId: string, notes: string) => void;
   hasAiKey: boolean;
   creditBalance: number;
+  refreshError?: boolean;
+  onRetry?: () => void;
 }
 
 export default function JobDetailPanel({
@@ -52,7 +54,7 @@ export default function JobDetailPanel({
   onStatusChange,
   onNotesSave,
   hasAiKey,
-  creditBalance,
+  creditBalance, refreshError, onRetry,
 }: Props) {
   const [notes, setNotes] = useState("");
   const [activeTab, setActiveTab] = useState<"details" | "cover-letter" | "activity">("details");
@@ -70,6 +72,12 @@ export default function JobDetailPanel({
       setActiveTab("details");
     }
   }, [match?.id]);
+
+  useEffect(() => {
+    const escape = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", escape);
+    return () => window.removeEventListener("keydown", escape);
+  }, [onClose]);
 
   if (!match) return null;
 
@@ -155,9 +163,9 @@ async function handleGenerateCoverLetter() {
       />
 
       {/* Panel */}
-      <div className="fixed right-0 top-0 h-full w-full max-w-xl bg-white z-50 shadow-2xl flex flex-col overflow-hidden">
+      <div role="dialog" aria-modal="true" aria-label="Job details" className="fixed right-0 top-0 h-dvh w-full max-w-xl bg-white z-50 shadow-2xl flex flex-col overflow-hidden">
         {/* Header */}
-        <div className="px-6 py-5 border-b border-gray-100 flex-shrink-0">
+        <div className="px-4 sm:px-6 py-4 sm:py-5 border-b border-gray-100 flex-shrink-0">
           <div className="flex items-start justify-between gap-4">
             <div className="flex-1 min-w-0">
               <h2 className="text-lg font-bold text-gray-900 leading-tight truncate">
@@ -204,7 +212,7 @@ async function handleGenerateCoverLetter() {
               onChange={(e) =>
                 onStatusChange(match.id, e.target.value as MatchStatus)
               }
-              className="flex-1 text-sm border border-gray-200 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white disabled:opacity-60"
+              className="min-w-0 flex-1 text-sm border border-gray-200 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white disabled:opacity-60"
             >
               {STATUS_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>
@@ -224,6 +232,7 @@ async function handleGenerateCoverLetter() {
           </div>
         </div>
 
+        {refreshError && <div role="status" className="bg-amber-50 px-4 py-2 text-xs text-amber-800">Could not refresh details. Showing the last loaded version. <button type="button" onClick={onRetry} className="font-semibold underline">Retry</button></div>}
         {/* Tabs */}
         <div className="flex border-b border-gray-100 flex-shrink-0">
           {(["details", "cover-letter", "activity"] as const).map((tab) => (
@@ -247,7 +256,7 @@ async function handleGenerateCoverLetter() {
         <div className="flex-1 overflow-y-auto">
           {/* ── Details tab ─────────────────────────────────────────────── */}
           {activeTab === "details" && (
-            <div className="p-6 space-y-5">
+            <div className="p-4 sm:p-6 space-y-5">
               {/* Match score breakdown */}
               {currentFit && !currentFit.breakdown.unscored ? <div className="space-y-2"><FitEvidence fit={currentFit} /><p className="text-xs text-gray-500">Last saved estimate. Discover shows fit against your current profile.</p></div> : match.scoreBreakdown?.unscored ? <p className="text-sm text-gray-500">This job was saved manually. A compatibility score is not available yet.</p> : match.scoreBreakdown && (
                 <div>
@@ -323,7 +332,7 @@ async function handleGenerateCoverLetter() {
 
           {/* ── Cover Letter tab ─────────────────────────────────────────── */}
           {activeTab === "cover-letter" && (
-            <div className="p-6 space-y-4">
+            <div className="p-4 sm:p-6 space-y-4">
               {!hasAiKey && (
                 <div className="bg-blue-50 border border-blue-200 rounded-xl p-4 text-sm text-blue-800">
                   Connect your OpenAI or Anthropic API key in{" "}
@@ -422,7 +431,7 @@ async function handleGenerateCoverLetter() {
 
           {/* ── Activity tab ─────────────────────────────────────────────── */}
           {activeTab === "activity" && (
-            <div className="p-6">
+            <div className="p-4 sm:p-6">
               <h3 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-4">
                 Application Timeline
               </h3>

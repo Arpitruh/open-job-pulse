@@ -2,10 +2,13 @@
 
 import { useState, useCallback, useMemo, useDeferredValue, useEffect } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
+import type { BoardMatch } from "@/lib/board-data";
 import { DragDropContext, type DropResult } from "@hello-pangea/dnd";
 import Column from "./Column";
-import JobDetailPanel from "./JobDetailPanel";
-import { useKanban, type JobMatch, type MatchStatus } from "@/hooks/useKanban";
+const JobDetailsLoader = dynamic(() => import("./JobDetailsLoader"), { loading: () => <div role="status" className="fixed inset-0 z-50 flex items-center justify-center bg-black/30"><span className="rounded-xl bg-white px-6 py-4 text-sm">Loading job details…</span></div> });
+const EMPTY_MATCHES: BoardMatch[] = [];
+import { useKanban, type MatchStatus } from "@/hooks/useKanban";
 import { useSSE } from "@/hooks/useSSE";
 import { trackerMatchesQuery, STATUS_LABELS } from "@/lib/tracker";
 import { Filter, RefreshCw, Search, Plus, CalendarDays } from "lucide-react";
@@ -20,19 +23,27 @@ const COLUMNS: { status: MatchStatus; color: string }[] = [
 ];
 
 interface Props {
-  initialMatches: JobMatch[];
+  initialMatches: BoardMatch[];
   initialSelectedId: string | null;
   hasAiKey: boolean;
   creditBalance: number;
 }
 
 export default function Board({ initialMatches, initialSelectedId, hasAiKey, creditBalance }: Props) {
-  const { matches, loading, updateStatus, updateNotes, refresh, refreshing } = useKanban(initialMatches);
+  const { matches, loading, updateStatus, updateNotes, refresh, refreshing, refreshVersion } = useKanban(initialMatches);
   const [selectedId, setSelectedId] = useState(initialSelectedId);
   const [hideArchived, setHideArchived] = useState(() => !initialMatches.some(m => m.id === initialSelectedId && m.status === "ARCHIVED"));
+  const [mobileStage,setMobileStage]=useState<MatchStatus>(()=>initialMatches.find(m=>m.id===initialSelectedId)?.status ?? "DISCOVERED");
   const [query, setQuery] = useState("");
   const [mode, setMode] = useState("");
   const [live, setLive] = useState(false);
+  const [mobile,setMobile]=useState(false);
+  useEffect(()=>{
+    const media=window.matchMedia("(max-width: 639px)");
+    const syncSize=()=>setMobile(media.matches);
+    syncSize();media.addEventListener("change",syncSize);
+    return()=>media.removeEventListener("change",syncSize);
+  },[]);
   const deferredQuery = useDeferredValue(query);
 
   // Event payloads are hints only; reload authoritative state from PostgreSQL.
@@ -59,9 +70,11 @@ export default function Board({ initialMatches, initialSelectedId, hasAiKey, cre
     void updateStatus(result.draggableId, result.destination.droppableId as MatchStatus);
   }
 
+  const onCardClick = useCallback((match:BoardMatch)=>setSelectedId(match.id),[]);
+  const closeDetail=useCallback(()=>setSelectedId(null),[]);
   const visibleColumns = hideArchived ? COLUMNS.filter(c => c.status !== "ARCHIVED") : COLUMNS;
   const grouped = useMemo(() => {
-    const groups = new Map<MatchStatus, JobMatch[]>();
+    const groups = new Map<MatchStatus, BoardMatch[]>();
     for (const match of matches) {
       if (!trackerMatchesQuery(match, deferredQuery, mode)) continue;
       const group = groups.get(match.status);
@@ -72,8 +85,12 @@ export default function Board({ initialMatches, initialSelectedId, hasAiKey, cre
   const shown = visibleColumns.reduce((count, col) => count + (grouped.get(col.status)?.length ?? 0), 0);
   const applications = matches.filter(m => ["APPLIED", "INTERVIEWING", "OFFER_RECEIVED"].includes(m.status)).length;
   const selected = matches.find(m => m.id === selectedId);
+  const mobileColumn = visibleColumns.some(c=>c.status===mobileStage)?mobileStage:"DISCOVERED";
+  const columnView = (col: typeof COLUMNS[number]) => <Column key={col.status} status={col.status} label={STATUS_LABELS[col.status]} color={col.color}
+    matches={grouped.get(col.status) ?? EMPTY_MATCHES} onCardClick={onCardClick} loadingId={loading} selectedId={selectedId}/>;
 
-  return <div className="flex flex-col min-h-0 h-full">
+
+  return <div className="flex flex-col min-h-0 h-auto sm:h-full">
     <header className="space-y-4 mb-5 flex-shrink-0">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
@@ -105,16 +122,21 @@ export default function Board({ initialMatches, initialSelectedId, hasAiKey, cre
         </button>
         <span className="text-xs text-gray-500" aria-live="polite">{shown} shown</span>
       </div>
+      <label className="sm:hidden flex items-center gap-2 text-sm font-medium text-gray-700">Stage
+        <select value={mobileColumn} onChange={e=>setMobileStage(e.target.value as MatchStatus)} className="min-w-0 flex-1 rounded-lg border bg-white px-3 py-2">
+          {visibleColumns.map(c=><option key={c.status} value={c.status}>{STATUS_LABELS[c.status]} ({grouped.get(c.status)?.length ?? 0})</option>)}
+        </select>
+      </label>
+      <p className="sm:hidden text-xs text-gray-500">Open a job to move it to another stage.</p>
       {matches.length === 0 ? <div className="rounded-lg border border-dashed border-gray-300 bg-white p-4 text-sm text-gray-600">No tracked jobs yet. <Link className="text-blue-700 font-medium" href="/discover">Discover and save your first opportunity →</Link></div>
         : shown === 0 ? <div className="rounded-lg border border-gray-200 bg-white p-4 text-sm text-gray-600">No jobs match these filters. <button className="text-blue-700 font-medium" onClick={() => { setQuery(""); setMode(""); setHideArchived(false); }}>Clear filters</button></div> : null}
     </header>
     <DragDropContext onDragEnd={onDragEnd}>
-      <div className="flex gap-4 overflow-x-auto pb-4 flex-1 min-h-0">
-        {visibleColumns.map(col => <Column key={col.status} status={col.status} label={STATUS_LABELS[col.status]} color={col.color}
-          matches={grouped.get(col.status) ?? []} onCardClick={match => setSelectedId(match.id)} loadingId={loading} />)}
+      <div className="flex gap-4 overflow-visible sm:overflow-auto pb-4 flex-1 min-h-0 overscroll-contain">
+        {visibleColumns.filter(col=>!mobile || col.status===mobileColumn).map(col => <div key={col.status} className={`shrink-0 w-full sm:w-auto ${col.status===mobileColumn?"flex":"hidden sm:flex"}`}>{columnView(col)}</div>)}
       </div>
     </DragDropContext>
-    {selected && <JobDetailPanel match={selected} busy={!!loading} onClose={() => setSelectedId(null)}
+    {selected && <JobDetailsLoader key={selected.id} summary={selected} refreshVersion={refreshVersion} busy={!!loading} onClose={closeDetail}
       onStatusChange={updateStatus} onNotesSave={updateNotes} hasAiKey={hasAiKey} creditBalance={creditBalance} />}
   </div>;
 }

@@ -1,7 +1,6 @@
-import { getServerSession } from "next-auth";
 import { redirect } from "next/navigation";
 import Link from "next/link";
-import { authOptions } from "@/lib/auth";
+import { getPageSession } from "@/lib/server-session";
 import { db, type Prisma } from "@ojp/db";
 import { CalendarDays, Bell, Clock, CheckCircle2 } from "lucide-react";
 import { trackerWhere } from "@/lib/tracker";
@@ -11,7 +10,7 @@ const PAGE=25;
 const views=["pending","due","completed","cancelled","all"] as const;
 const matchSelect={id:true,status:true,jobListing:{select:{jobTitle:true,companyName:true,deadlineAt:true}}} satisfies Prisma.JobMatchSelect;
 export default async function PlannerPage({searchParams}:{searchParams:Promise<Record<string,string|string[]|undefined>>}) {
-  const session=await getServerSession(authOptions);
+  const session=await getPageSession();
   if(!session?.user?.id) redirect("/login");
   const userId=session.user.id, params=await searchParams,now=new Date();
   const matchId=typeof params.match==="string"&&params.match.length<=100?params.match:undefined;

@@ -1,11 +1,10 @@
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
+import { getPageSession } from "@/lib/server-session";
 import { db } from "@ojp/db";
 import { redirect } from "next/navigation";
 import ScraperSettings from "@/components/settings/ScraperSettings";
 
 export default async function ScrapersPage() {
-  const session = await getServerSession(authOptions);
+  const session = await getPageSession();
   if (!session?.user?.id) redirect("/login");
 
   const workspace = await db.workspaceMember.findFirst({

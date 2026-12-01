@@ -1,12 +1,11 @@
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
+import { getPageSession } from "@/lib/server-session";
 import { db } from "@ojp/db";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { Zap, CheckCircle2, AlertTriangle, XCircle } from "lucide-react";
 
 export default async function BillingPage() {
-  const session = await getServerSession(authOptions);
+  const session = await getPageSession();
   if (!session?.user?.id) redirect("/login");
 
   const [subscription, profile, plans, packs] = await Promise.all([

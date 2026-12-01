@@ -1,7 +1,6 @@
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
+import { getPageSession } from "@/lib/server-session";
 import { redirect } from "next/navigation";
-import { db } from "@ojp/db";
+import { getDashboardContext } from "@/lib/dashboard-context";
 import Sidebar from "@/components/dashboard/Sidebar";
 import DashboardHeader from "@/components/dashboard/DashboardHeader";
 
@@ -10,20 +9,11 @@ export default async function DashboardLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const session = await getServerSession(authOptions);
+  const session = await getPageSession();
   if (!session?.user?.id) redirect("/login");
 
   // Fetch subscription + credit balance for header
-  const [subscription, profile] = await Promise.all([
-    db.subscription.findUnique({
-      where: { userId: session.user.id },
-      include: { plan: true },
-    }),
-    db.userProfile.findUnique({
-      where: { userId: session.user.id },
-      select: { creditBalance: true, fullName: true },
-    }),
-  ]);
+  const { subscription, profile } = await getDashboardContext(session.user.id);
 
   const trialDaysLeft =
     subscription?.status === "TRIALING" && subscription.trialEnd
@@ -37,7 +27,7 @@ export default async function DashboardLayout({
       : null;
 
   return (
-    <div className="flex h-screen bg-gray-50 overflow-hidden">
+    <div className="flex flex-col-reverse sm:flex-row h-dvh bg-gray-50 overflow-hidden">
       {/* Sidebar */}
       <Sidebar userRole={session.user.role} />
 
@@ -57,7 +47,7 @@ export default async function DashboardLayout({
         />
 
         {/* Page content */}
-        <main className="flex-1 overflow-y-auto p-3 sm:p-6">{children}</main>
+        <main className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3 sm:p-6">{children}</main>
       </div>
     </div>
   );

@@ -1,17 +1,17 @@
 "use client";
 
-import { fitLabel } from "@ojp/queue/src/job-fit";
+import { memo } from "react";
 import { salaryLabel } from "@ojp/queue/src/job-metadata";
 
 import { Draggable } from "@hello-pangea/dnd";
 import { MapPin, DollarSign, ExternalLink, FileText, Zap, Building2 } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
-import type { JobMatch } from "@/hooks/useKanban";
+import type { BoardMatch } from "@/lib/board-data";
 
 interface Props {
-  match: JobMatch;
+  match: BoardMatch;
   index: number;
-  onClick: (match: JobMatch) => void;
+  onClick: (match: BoardMatch) => void;
   isLoading: boolean;
 }
 
@@ -29,24 +29,7 @@ const workModeLabels: Record<string, string> = {
   UNKNOWN: "Work mode unspecified",
 };
 
-function ScoreBadge({ score }: { score: number }) {
-  const pct = Math.round(score * 100);
-  const color =
-    pct >= 75 ? "bg-green-100 text-green-700 border border-green-200" :
-    pct >= 50 ? "bg-blue-100 text-blue-700 border border-blue-200" :
-    "bg-gray-100 text-gray-500 border border-gray-200";
-  const label =
-    pct >= 75 ? "Strong match" :
-    pct >= 50 ? "Good match" :
-    "Possible match";
-  return (
-    <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${color}`}>
-      {pct}% · {label}
-    </span>
-  );
-}
-
-export default function JobCard({ match, index, onClick, isLoading }: Props) {
+function JobCard({ match, index, onClick, isLoading }: Props) {
   const { jobListing } = match;
 
   return (
@@ -57,8 +40,9 @@ export default function JobCard({ match, index, onClick, isLoading }: Props) {
           {...provided.draggableProps}
           {...provided.dragHandleProps}
           onClick={() => onClick(match)}
+          onKeyDown={e=>{if(e.key==="Enter" && e.target===e.currentTarget){e.preventDefault();onClick(match);}}}
           className={`bg-white rounded-xl border p-4 cursor-pointer select-none
-            transition-all duration-150
+            transition-colors duration-150
             ${snapshot.isDragging
               ? "shadow-xl border-blue-300 rotate-1 scale-105"
               : "border-gray-200 hover:border-blue-200 hover:shadow-sm"
@@ -87,7 +71,7 @@ export default function JobCard({ match, index, onClick, isLoading }: Props) {
 
           {/* Score badge */}
           <div className="mb-2">
-            {match.scoreBreakdown?.unscored || match.scoreBreakdown?.blocked || match.scoreBreakdown?.version === 2 ? <span className="text-xs text-gray-600 font-medium">{fitLabel(match.similarityScore, match.scoreBreakdown)}</span> : <ScoreBadge score={match.similarityScore} />}
+            <span className="text-xs text-gray-600 font-medium">{match.fit}</span>
           </div>
 
           {/* Tags */}
@@ -111,10 +95,11 @@ export default function JobCard({ match, index, onClick, isLoading }: Props) {
               {formatDistanceToNow(new Date(match.createdAt), { addSuffix: true })}
             </span>
             <div className="ml-auto flex items-center gap-1.5">
-              {match.notes && <FileText className="w-3 h-3 text-gray-400" />}
-              {match.coverLetters.length > 0 && <Zap className="w-3 h-3 text-blue-400" />}
+              {match.hasNotes && <FileText className="w-3 h-3 text-gray-400" />}
+              {match.hasCoverLetter && <Zap className="w-3 h-3 text-blue-400" />}
               <a
                 href={jobListing.applyUrl}
+                aria-label="Open employer application"
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={(e) => e.stopPropagation()}
@@ -129,3 +114,4 @@ export default function JobCard({ match, index, onClick, isLoading }: Props) {
     </Draggable>
   );
 }
+export default memo(JobCard) as typeof JobCard;

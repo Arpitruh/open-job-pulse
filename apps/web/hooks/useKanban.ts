@@ -4,6 +4,8 @@ import { useState, useCallback, useRef } from "react";
 import { toast } from "sonner";
 import type { MatchStatus } from "@/lib/tracker";
 import { STATUS_LABELS } from "@/lib/tracker";
+import type { BoardMatch } from "@/lib/board-data";
+import { applyBoardSnapshot, mergeBoardMatches } from "@/lib/board-state";
 
 export type { MatchStatus };
 
@@ -35,10 +37,11 @@ export interface JobMatch {
 
 type MatchSnapshot = Pick<JobMatch, "id" | "status" | "updatedAt" | "appliedAt" | "notes" | "activityLog">;
 
-export function useKanban(initialMatches: JobMatch[]) {
-  const [matches, setMatches] = useState<JobMatch[]>(initialMatches);
+export function useKanban(initialMatches: BoardMatch[]) {
+  const [matches, setMatches] = useState<BoardMatch[]>(initialMatches);
   const [loading, setLoading] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [refreshVersion, setRefreshVersion] = useState(0);
   const pending = useRef(false);
   const refreshInProgress = useRef(false);
 
@@ -49,15 +52,10 @@ export function useKanban(initialMatches: JobMatch[]) {
     try {
       const res = await fetch("/api/matches", { cache: "no-store" });
       if (!res.ok) throw new Error("Could not refresh tracker");
-      const { matches: remote } = await res.json() as { matches: JobMatch[] };
+      const { matches: remote } = await res.json() as { matches: BoardMatch[] };
       // A fetch that began before a successful write cannot overwrite it.
-      setMatches(prev => {
-        const existing = new Map(prev.map(m => [m.id, m]));
-        return remote.map(m => {
-          const local = existing.get(m.id);
-          return local && local.updatedAt > m.updatedAt ? local : m;
-        });
-      });
+      setMatches(prev => mergeBoardMatches(prev, remote));
+      setRefreshVersion(v => v + 1);
       if (!quiet) toast.success("Tracker refreshed");
     } catch {
       if (!quiet) toast.error("Could not refresh tracker");
@@ -79,7 +77,7 @@ export function useKanban(initialMatches: JobMatch[]) {
       if (!res.ok) throw new Error(result.error || "Could not save this change");
       const saved = result.match as MatchSnapshot;
       // Never revert to the original page snapshot after a failed later edit.
-      setMatches(prev => prev.map(m => m.id === matchId && saved.updatedAt >= m.updatedAt ? { ...m, ...saved } : m));
+      setMatches(prev => prev.map(m => applyBoardSnapshot(m,saved)));
       toast.success(message);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not save this change");
@@ -96,5 +94,5 @@ export function useKanban(initialMatches: JobMatch[]) {
   const updateNotes = useCallback((matchId: string, notes: string) =>
     mutate(matchId, "PUT", { notes }, "Notes saved"), [mutate]);
 
-  return { matches, loading, updateStatus, updateNotes, refresh, refreshing };
+  return { matches, loading, updateStatus, updateNotes, refresh, refreshing, refreshVersion };
 }

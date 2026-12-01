@@ -1,9 +1,8 @@
-import { getServerSession } from "next-auth";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { Redis } from "ioredis";
 import { workerHealthKeys, parseBatchReport } from "@ojp/queue/src/worker-health";
-import { authOptions } from "@/lib/auth";
+import { getPageSession } from "@/lib/server-session";
 import { bounded, databaseReadiness, operationalCounts } from "@/lib/system-health";
 
 async function workerReadiness() {
@@ -30,7 +29,7 @@ function Card({ label, value, detail, healthy }: {label:string;value:string|numb
 }
 
 export default async function SystemPage() {
-  const session = await getServerSession(authOptions);
+  const session = await getPageSession();
   if (!session?.user?.id || session.user.role !== "ADMIN") redirect("/dashboard");
   const [database, worker, counts] = await Promise.all([
     databaseReadiness(), workerReadiness(), operationalCounts().catch(() => null),

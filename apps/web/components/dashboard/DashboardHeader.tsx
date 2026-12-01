@@ -59,20 +59,20 @@ function SubscriptionBadge({ status, planName, trialDaysLeft }: Props["subscript
 
 export default function DashboardHeader({ user, subscription, creditBalance }: Props) {
   return (
-    <header className="bg-white border-b border-gray-200 px-3 sm:px-6 py-3.5 flex flex-wrap gap-2 items-center justify-between flex-shrink-0">
+    <header className="bg-white border-b border-gray-200 px-3 sm:px-6 py-2.5 sm:py-3.5 flex flex-wrap gap-2 items-center justify-between flex-shrink-0">
       {/* Left — subscription status */}
       <SubscriptionBadge {...subscription} />
 
       {/* Right — credits + user */}
-      <div className="flex items-center gap-2 sm:gap-4 ml-auto">
+      <div className="flex items-center gap-1 sm:gap-4 ml-auto min-w-0">
         <PlannerReminderBadge/>
         {/* Credit balance */}
         <Link
           href="/settings/billing"
-          className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-50 rounded-lg hover:bg-blue-100 transition-colors"
+          className="flex items-center gap-1.5 px-2 sm:px-3 py-1.5 bg-blue-50 rounded-lg hover:bg-blue-100 transition-colors"
         >
           <Zap className="w-3.5 h-3.5 text-blue-600" />
-          <span className="text-sm font-semibold text-blue-700">
+          <span className="text-xs sm:text-sm font-semibold text-blue-700 whitespace-nowrap">
             {creditBalance} credits
           </span>
         </Link>
@@ -84,11 +84,11 @@ export default function DashboardHeader({ user, subscription, creditBalance }: P
               {user.name.charAt(0).toUpperCase()}
             </span>
           </div>
-          <div className="hidden sm:block">
-            <p className="text-sm font-medium text-gray-900 leading-none">
+          <div className="hidden sm:block max-w-[200px] min-w-0">
+            <p className="text-sm font-medium text-gray-900 leading-none truncate">
               {user.name}
             </p>
-            <p className="text-xs text-gray-500 mt-0.5">{user.email}</p>
+            <p className="text-xs text-gray-500 mt-0.5 truncate">{user.email}</p>
           </div>
         </div>
       </div>

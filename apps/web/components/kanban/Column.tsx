@@ -2,27 +2,33 @@
 
 import { Droppable } from "@hello-pangea/dnd";
 import JobCard from "./JobCard";
-import type { JobMatch, MatchStatus } from "@/hooks/useKanban";
+import type { MatchStatus } from "@/hooks/useKanban";
+import type { BoardMatch } from "@/lib/board-data";
+import { CARD_BATCH, visibleCards } from "@/lib/board-state";
+import { memo, useState } from "react";
 
 interface Props {
   status: MatchStatus;
   label: string;
   color: string;
-  matches: JobMatch[];
-  onCardClick: (match: JobMatch) => void;
+  matches: BoardMatch[];
+  onCardClick: (match: BoardMatch) => void;
   loadingId: string | null;
+  selectedId: string | null;
 }
 
-export default function Column({
+function Column({
   status,
   label,
   color,
   matches,
   onCardClick,
-  loadingId,
+  loadingId, selectedId,
 }: Props) {
+  const [limit,setLimit]=useState(CARD_BATCH);
+  const visible=visibleCards(matches,limit,selectedId);
   return (
-    <div className="flex flex-col min-w-[280px] max-w-[280px] bg-gray-50 rounded-2xl">
+    <div className="flex flex-col w-full sm:w-[280px] sm:min-w-[280px] sm:max-w-[280px] shrink-0 min-h-full bg-gray-50 rounded-2xl">
       {/* Column header */}
       <div className="px-4 py-3.5 flex items-center justify-between">
         <div className="flex items-center gap-2">
@@ -56,7 +62,7 @@ export default function Column({
                 )}
               </div>
             )}
-            {matches.map((match, index) => (
+            {visible.map((match, index) => (
               <JobCard
                 key={match.id}
                 match={match}
@@ -66,9 +72,12 @@ export default function Column({
               />
             ))}
             {provided.placeholder}
+            {visible.length < matches.length && !snapshot.isDraggingOver && <button type="button" onClick={()=>setLimit(n=>n+CARD_BATCH)} className="w-full rounded-lg border border-gray-200 bg-white py-2 text-xs font-medium text-blue-700">Show more · {matches.length-visible.length} remaining</button>}
           </div>
         )}
       </Droppable>
     </div>
   );
 }
+
+export default memo(Column) as typeof Column;

@@ -1,11 +1,10 @@
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
+import { getPageSession } from "@/lib/server-session";
 import { db } from "@ojp/db";
 import { redirect } from "next/navigation";
 import ProfileSettings from "@/components/settings/ProfileSettings";
 
 export default async function ProfilePage() {
-  const session = await getServerSession(authOptions);
+  const session = await getPageSession();
   if (!session?.user?.id) redirect("/login");
 
   const profile = await db.userProfile.findUnique({

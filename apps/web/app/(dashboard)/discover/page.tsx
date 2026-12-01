@@ -1,5 +1,4 @@
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
+import { getPageSession } from "@/lib/server-session";
 import { db } from "@ojp/db";
 import { redirect } from "next/navigation";
 import Link from "next/link";
@@ -23,19 +22,21 @@ function selectOptions(list: readonly string[]) { return list.map(v => <option v
 import { INDIA_REGIONS, REGION_IDS } from "@ojp/queue/src/location-regions";
 
 export default async function DiscoverPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const session = await getServerSession(authOptions);
+  const session = await getPageSession();
   if (!session?.user?.id) redirect("/login");
   const userId = session.user.id;
   const raw = await searchParams;
   const filters = readFilters(raw);
   const requested = Number(raw.page);
   const page = Number.isSafeInteger(requested) ? Math.max(1, Math.min(500, requested)) : 1;
-  const [searches, watches] = await Promise.all([
-    db.savedSearch.findMany({ where: { userId }, orderBy: { createdAt: "desc" }, take: 30 }),
-    db.companyWatch.findMany({ where: { userId }, orderBy: { companyName: "asc" }, take: 50 }),
+  const searchesPromise = db.savedSearch.findMany({ where: { userId }, orderBy: { createdAt: "desc" }, take: 30 });
+  const watchesPromise = db.companyWatch.findMany({ where: { userId }, orderBy: { companyName: "asc" }, take: 50 }).then(w => w);
+  // Prisma promises are lazy; start watches and results independently when not filtering by watch.
+  const resultsPromise = filters.watch ? watchesPromise.then(w => loadDiscoveryResults(db,userId,filters,page,w.map(x=>x.companyKey))) : loadDiscoveryResults(db,userId,filters,page,[]);
+  const [searches, watches, results] = await Promise.all([
+    searchesPromise, watchesPromise, resultsPromise,
   ]);
   const watched = watches.map(w => w.companyKey);
-  const results = await loadDiscoveryResults(db, userId, filters, page, watched);
   const { jobs, count } = results;
   const recommended = filters.sort === "fit";
   const lastPage = Math.max(1, Math.min(500, Math.ceil(count / PAGE_SIZE)));
@@ -93,8 +94,8 @@ export default async function DiscoverPage({ searchParams }: { searchParams: Pro
           const stale = !job.ownerUserId && job.lastSeenAt.getTime() < Date.now() - STALE_DAYS * 86400000;
           const expired = job.deadlineAt && job.deadlineAt.getTime() <= Date.now();
           const url = publicLink(job.applyUrl);
-          const desc = job.descriptionRaw.replace(/\s+/g, " ").trim();
-          return <article key={job.id} className="rounded-xl bg-white border border-gray-200 p-4 sm:p-5 space-y-3 hover:border-blue-200">
+          const desc = job.descriptionRaw.trim();
+          return <article key={job.id} className="rounded-xl bg-white border border-gray-200 p-4 sm:p-5 space-y-3 hover:border-blue-200 [content-visibility:auto] [contain-intrinsic-size:auto_220px]">
             <div className="flex justify-between gap-3 items-start"><div className="flex gap-3 items-start min-w-0"><div className="w-10 h-10 rounded-lg bg-blue-50 text-blue-700 flex items-center justify-center shrink-0"><Building2 size={19} /></div><div className="min-w-0"><p className="text-xs font-semibold text-gray-500 break-words">{job.companyName}</p><h3 className="text-base font-bold text-gray-900 break-words">{job.jobTitle}</h3><p className="flex gap-1 items-center mt-1 text-xs text-gray-500"><MapPin size={13} className="shrink-0" />{job.locationRaw}</p></div></div><span className="shrink-0 rounded-full px-2 py-1 bg-blue-50 text-blue-700 text-xs font-medium">{job.sourcePortal}{job.ownerUserId ? " · Private" : ""}</span></div>
             <div className="flex flex-wrap gap-2"><span className={pill}>{job.workMode === "UNKNOWN" ? "Work mode unspecified" : display(job.workMode)}</span><span className={pill}>{display(job.employmentType)}</span><span className={pill}>{job.experienceLevel === "UNKNOWN" ? "Experience unspecified" : display(job.experienceLevel) + " · estimated"}</span><span className={pill}>{salaryLabel(job.baseSalaryMin, job.baseSalaryMax, job.currency)}</span>{stale && <span className="text-xs bg-amber-50 text-amber-700 rounded-full px-2 py-1">Stale · verify availability</span>}{expired && <span className="text-xs bg-red-50 text-red-700 rounded-full px-2 py-1">Deadline passed</span>}{match && <span className={pill}>{STATUS_LABELS[match.status]}</span>}</div>
             {job.fit && <FitEvidence fit={job.fit} />}

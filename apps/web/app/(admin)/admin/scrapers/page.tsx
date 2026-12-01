@@ -1,13 +1,12 @@
 import { db } from "@ojp/db";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
+import { getPageSession } from "@/lib/server-session";
 import { redirect } from "next/navigation";
 import ScraperHealth from "@/components/admin/ScraperHealth";
 import { Redis } from "ioredis";
 import { workerHealthKeys, parseBatchReport, type BatchReport } from "@ojp/queue/src/worker-health";
 
 export default async function AdminScrapersPage() {
-  const session = await getServerSession(authOptions);
+  const session = await getPageSession();
   if (!session?.user?.id || session.user.role !== "ADMIN") redirect("/dashboard");
 
   // A Redis TTL heartbeat comes from the background process, not the web app.

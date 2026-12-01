@@ -1,6 +1,5 @@
 import { db } from "@ojp/db";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
+import { getPageSession } from "@/lib/server-session";
 import { redirect } from "next/navigation";
 import AdminListings from "@/components/admin/AdminListings";
 
@@ -9,7 +8,7 @@ export default async function AdminListingsPage({
 }: {
   searchParams: Promise<{ page?: string; flagged?: string }>;
 }) {
-  const session = await getServerSession(authOptions);
+  const session = await getPageSession();
   if (!session?.user?.id || session.user.role !== "ADMIN") redirect("/dashboard");
 
   const params = await searchParams;

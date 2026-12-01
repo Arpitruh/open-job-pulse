@@ -3,7 +3,8 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { db } from "@ojp/db";
 import { z } from "zod";
-import { MATCH_STATUSES, trackerSelection, trackerWhere, changeTrackerStatus, changeTrackerNotes } from "@/lib/tracker";
+import { MATCH_STATUSES, changeTrackerStatus, changeTrackerNotes } from "@/lib/tracker";
+import { loadBoardMatches, loadBoardDetail } from "@/lib/board-data";
 import { publishUserEvent } from "@ojp/queue/src/realtime-redis";
 
 const matchId = z.string().min(1).max(100);
@@ -56,11 +57,16 @@ export async function PUT(req: NextRequest) {
   }
 }
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   const userId = (await getServerSession(authOptions))?.user?.id;
   if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  const matches = await db.jobMatch.findMany({
-    where: trackerWhere(userId), orderBy: [{ updatedAt: "desc" }, { id: "desc" }], select: trackerSelection,
-  });
-  return NextResponse.json({ matches }, { headers: { "Cache-Control": "private, no-store" } });
+  const id = req.nextUrl.searchParams.get("match");
+  const headers = { "Cache-Control": "private, no-store" };
+  if (id !== null) {
+    if (!matchId.safeParse(id).success) return NextResponse.json({ error: "Invalid match" }, { status: 400, headers });
+    const match = await loadBoardDetail(db,userId,id);
+    if (!match) return NextResponse.json({ error: "Match not found" }, { status: 404, headers });
+    return NextResponse.json({ match }, { headers });
+  }
+  return NextResponse.json({ matches: await loadBoardMatches(db,userId) }, { headers });
 }

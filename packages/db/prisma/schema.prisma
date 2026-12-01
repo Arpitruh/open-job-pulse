@@ -411,6 +411,8 @@ model JobMatch {
   @@unique([userId, jobListingId])
   @@index([workspaceId, status])
   @@index([userId, status])
+  @@index([userId, updatedAt, id])
+  @@index([userId, createdAt, id])
   @@index([userId, emailDigestBatchId, createdAt])
   @@map("job_matches")
 }
@@ -457,6 +459,8 @@ model ActivityEntry {
   createdAt   DateTime  @default(now())
 
   @@index([jobMatchId])
+  @@index([jobMatchId, type, createdAt])
+  @@index([jobMatchId, createdAt])
   @@map("activity_entries")
 }
 
