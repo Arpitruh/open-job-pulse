@@ -7,11 +7,18 @@ import { randomUUID } from "node:crypto";
 async function main() {
   const host = process.env.OJP_QA_DB_HOST;
   const direct = new URL(process.env.DIRECT_URL || "");
+  // QA's older direct variable used the pooled hostname too. Derive the
+  // same Neon endpoint's verified direct hostname without fetching credentials.
+  const expectedDirectHost = host?.replace(/-pooler\./, ".");
   if (process.env.OJP_QA_FIT_SMOKE !== "1" ||
       process.env.VERCEL_ENV !== "preview" || process.env.VERCEL_GIT_COMMIT_REF !== "phase3/worker-operations" ||
-      process.env.QUEUE_PREFIX !== "ojp-phase3-qa" || !host || direct.hostname !== host ||
-      direct.hostname.includes("-pooler") || new URL(process.env.DATABASE_URL || "").hostname !== host)
+      process.env.QUEUE_PREFIX !== "ojp-phase3-qa" || !host || !expectedDirectHost ||
+      ![host, expectedDirectHost].includes(direct.hostname) ||
+      new URL(process.env.DATABASE_URL || "").hostname !== host)
     throw new Error("QA fit guard rejected environment");
+  direct.hostname = expectedDirectHost;
+  direct.searchParams.delete("pgbouncer");
+  console.log("[QA Fit] Isolated QA endpoint guard passed; using direct endpoint");
   const { PrismaClient } = await import("@prisma/client");
   const directDb = new PrismaClient({ datasources: { db: { url: direct.href } } });
   // The pre-existing QA clone has no Prisma migration ledger. Apply the exact
@@ -95,6 +102,6 @@ async function main() {
 }
 
 void main().catch(error => {
-  console.error("[QA Fit] Failed:", error instanceof Error ? error.name : "Unknown", error instanceof assert.AssertionError ? error.message : "");
+  console.error("[QA Fit] Failed:", error instanceof Error ? error.name : "Unknown", error instanceof assert.AssertionError ? error.message : error instanceof Error && error.message === "QA fit guard rejected environment" ? error.message : (typeof error === "object" && error !== null && "code" in error ? error.code : ""));
   process.exitCode = 1;
 });
