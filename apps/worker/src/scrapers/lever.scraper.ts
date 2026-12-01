@@ -73,7 +73,7 @@ export class LeverScraper extends BaseScraper {
     // Lever's structured salary only when it is yearly; otherwise parse the text.
     const interval = job.salaryRange?.interval?.toLowerCase() ?? "";
     const structured =
-      job.salaryRange?.min && (!interval || interval.includes("year") || interval.includes("annual"))
+      job.salaryRange?.min && job.salaryRange.currency && (interval.includes("year") || interval.includes("annual"))
         ? job.salaryRange
         : undefined;
     const parsed = structured ? undefined : this.parseSalary(description);

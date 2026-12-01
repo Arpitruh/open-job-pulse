@@ -33,6 +33,8 @@ test("search predicates enforce owner scope and annual INR, even with stored fil
   assert.deepEqual(where.AND[0], { isFlagged: false, OR: [{ ownerUserId: null }, { ownerUserId: "user-a" }] });
   assert.ok(where.AND.some(v => v.currency === "INR" && v.OR[0].baseSalaryMax.gte === 1200000));
   assert.ok(where.AND.some(v => v.companyKey?.in?.includes("acme")));
+  assert.ok(where.AND.some(v => v.OR?.some(x => x.locationRaw?.equals === "India")));
+  assert.ok(!where.AND.some(v => v.OR?.some(x => x.locationRaw?.contains === "India")));
   assert.deepEqual(readFilters(Object.fromEntries(new URLSearchParams(filterQuery(filters).slice(1)))), filters);
   assert.ok(discoveryOrder(readFilters({sort:"salary"}))[0].baseSalaryMax);
 });
@@ -43,4 +45,13 @@ test("stale jobs are hidden by default while explicit stale toggle retains priva
   assert.equal(normal.AND.length,3);
   assert.equal(expanded.AND.length,1);
   assert.equal(normal.AND[1].OR[1].lastSeenAt.gte.toISOString(),"2026-11-01T00:00:00.000Z");
+});
+
+test("free-text salaries require evidence of an annual pay period", () => {
+  const { parseSalary } = require("../src/scrapers/text.utils.ts");
+  assert.deepEqual(parseSalary("Salary: 12–18 LPA"), { min: 1200000, max: 1800000, currency: "INR" });
+  assert.deepEqual(parseSalary("₹15,00,000 - ₹25,00,000 per year"), { min: 1500000, max: 2500000, currency: "INR" });
+  assert.deepEqual(parseSalary("₹1,00,000 - ₹2,00,000 per month"), {});
+  assert.deepEqual(parseSalary("₹1,00,000 - ₹2,00,000"), {});
+  assert.deepEqual(parseSalary("Annual salary: $120k - $150k"), { min: 120000, max: 150000, currency: "USD" });
 });

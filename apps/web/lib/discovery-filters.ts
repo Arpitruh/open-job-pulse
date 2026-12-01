@@ -55,7 +55,17 @@ export function discoveryWhere(filters: DiscoveryFilters, userId: string, watche
   if (filters.type) and.push({ employmentType: filters.type });
   if (filters.experience) and.push({ experienceLevel: filters.experience });
   if (filters.source) and.push({ sourcePortal: filters.source });
-  if (filters.india) and.push({ OR: INDIA_LOCATION_TERMS.map(city => ({ locationRaw: { contains: city, mode: "insensitive" } })) });
+  if (filters.india) {
+    // Avoid false India hits such as Indiana and Indianapolis. Explicit city
+    // names still work even inside multi-location board descriptions.
+    const delimiters = [" ", ",", ";", "/", "-", "(", ")", "|"];
+    const country: Prisma.JobListingWhereInput[] = [{ locationRaw: { equals: "India", mode: "insensitive" } }];
+    for (const d of delimiters) {
+      country.push({ locationRaw: { startsWith: "India" + d, mode: "insensitive" } }, { locationRaw: { endsWith: d + "India", mode: "insensitive" } });
+      for (const end of delimiters) country.push({ locationRaw: { contains: d + "India" + end, mode: "insensitive" } });
+    }
+    and.push({ OR: [...country, ...INDIA_LOCATION_TERMS.filter(city => city !== "India").map(city => ({ locationRaw: { contains: city, mode: "insensitive" } as const }))] });
+  }
   if (filters.minLpa > 0) {
     const floor = Math.round(filters.minLpa * 100000);
     and.push({ currency: "INR", OR: [{ baseSalaryMax: { gte: floor } }, { baseSalaryMax: null, baseSalaryMin: { gte: floor } }] });

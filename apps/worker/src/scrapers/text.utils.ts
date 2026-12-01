@@ -90,32 +90,40 @@ function finish(min: number, max: number | undefined, currency: string): SalaryR
 export function parseSalary(text: string): SalaryRange {
   if (!text) return {};
   const t = text.replace(/ /g, " ");
+  // Require an annual label near a free-text amount; do not label a contract,
+  // monthly or hourly amount as yearly compensation. LPA itself is annual.
+  const annual = (m: RegExpMatchArray) => {
+    const i = m.index ?? 0;
+    const window = t.slice(Math.max(0, i - 45), i + m[0].length + 45);
+    if (/\b(hourly|monthly|weekly|daily|per (hour|month|week|day))\b|\/\s*(hr|hour|mo|month|wk|week|day)\b/i.test(window)) return false;
+    return /\b(LPA|annual(?:ly)?|yearly|per (year|annum))\b|\/\s*(yr|year|annum)\b/i.test(window);
+  };
 
   // ── India: "12-18 LPA", "₹12 – 18 Lakhs", "Rs. 8 to 10 lakh per annum"
   let m = t.match(new RegExp(String.raw`(?:₹|INR|Rs\.?)?\s*${NUM}${SEP}(?:₹|INR|Rs\.?)?\s*${NUM}\s*(?:LPA|lakhs?|lacs?)\b`, "i"));
-  if (m?.[1] && m[2]) return finish(parseFloat(m[1]) * 100_000, parseFloat(m[2]) * 100_000, "INR");
+  if (m?.[1] && m[2] && annual(m)) return finish(parseFloat(m[1]) * 100_000, parseFloat(m[2]) * 100_000, "INR");
 
   m = t.match(new RegExp(String.raw`(?:₹|INR|Rs\.?)?\s*${NUM}\s*(?:LPA|lakhs? per annum)\b`, "i"));
-  if (m?.[1]) return finish(parseFloat(m[1]) * 100_000, undefined, "INR");
+  if (m?.[1] && annual(m)) return finish(parseFloat(m[1]) * 100_000, undefined, "INR");
 
   // ₹ / INR with full numbers: "₹15,00,000 - ₹25,00,000", "INR 1200000 to 1800000"
   m = t.match(/(?:₹|INR|Rs\.?)\s*([\d,]{5,})\s*(?:-|–|—|to)\s*(?:₹|INR|Rs\.?)?\s*([\d,]{5,})/i);
-  if (m?.[1] && m[2]) return finish(+m[1].replace(/,/g, ""), +m[2].replace(/,/g, ""), "INR");
+  if (m?.[1] && m[2] && annual(m)) return finish(+m[1].replace(/,/g, ""), +m[2].replace(/,/g, ""), "INR");
 
   // ── USD / EUR / GBP
   const symbols: Record<string, string> = { $: "USD", "€": "EUR", "£": "GBP" };
 
   // "$120k - $150k", "€80K–95K"
   m = t.match(/([$€£])\s*(\d{2,3}(?:\.\d)?)\s*[kK]\s*(?:-|–|—|to)\s*[$€£]?\s*(\d{2,3}(?:\.\d)?)\s*[kK]/);
-  if (m?.[1] && m[2] && m[3]) return finish(parseFloat(m[2]) * 1000, parseFloat(m[3]) * 1000, symbols[m[1]] ?? "USD");
+  if (m?.[1] && m[2] && m[3] && annual(m)) return finish(parseFloat(m[2]) * 1000, parseFloat(m[3]) * 1000, symbols[m[1]] ?? "USD");
 
   // "$120,000 - $150,000", "£55,000 to £65,000"
   m = t.match(/([$€£])\s*(\d{1,3}(?:,\d{3})+)\s*(?:-|–|—|to)\s*[$€£]?\s*(\d{1,3}(?:,\d{3})+)/);
-  if (m?.[1] && m[2] && m[3]) return finish(+m[2].replace(/,/g, ""), +m[3].replace(/,/g, ""), symbols[m[1]] ?? "USD");
+  if (m?.[1] && m[2] && m[3] && annual(m)) return finish(+m[2].replace(/,/g, ""), +m[3].replace(/,/g, ""), symbols[m[1]] ?? "USD");
 
   // "$120k" alone
   m = t.match(/([$€£])\s*(\d{2,3})\s*[kK]\b/);
-  if (m?.[1] && m[2]) return finish(parseInt(m[2], 10) * 1000, undefined, symbols[m[1]] ?? "USD");
+  if (m?.[1] && m[2] && annual(m)) return finish(parseInt(m[2], 10) * 1000, undefined, symbols[m[1]] ?? "USD");
 
   return {};
 }

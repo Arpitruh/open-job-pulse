@@ -32,7 +32,7 @@ export default async function AnalyticsPage() {
     }),
     db.jobMatch.count({ where: { userId } }),
     db.jobMatch.count({ where: { userId, createdAt: { gte: since } } }),
-    db.jobMatch.aggregate({ where: { userId, NOT: { scoreBreakdown: { path: ["unscored"], equals: true } } }, _avg: { similarityScore: true } }),
+    db.$queryRaw<Array<{ average: number | null }>>`SELECT AVG("similarityScore")::double precision AS average FROM job_matches WHERE "userId" = ${userId} AND COALESCE("scoreBreakdown"->>'unscored', 'false') <> 'true'`,
     db.jobMatch.findMany({
       where: { userId },
       orderBy: { updatedAt: "desc" },
@@ -50,7 +50,7 @@ export default async function AnalyticsPage() {
   const counts = new Map(grouped.map((item) => [item.status, item._count._all]));
   const progressed = (counts.get("APPLIED") ?? 0) +
     (counts.get("INTERVIEWING") ?? 0) + (counts.get("OFFER_RECEIVED") ?? 0);
-  const avgScore = score._avg.similarityScore;
+  const avgScore = score[0]?.average ?? null;
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
