@@ -96,7 +96,7 @@ export default function Board({ initialMatches, initialSelectedId, hasAiKey, cre
             onChange={e => setQuery(e.target.value)} className="w-full rounded-lg border border-gray-200 bg-white py-2 pl-9 pr-3 text-sm focus:ring-2 focus:ring-blue-400 focus:outline-none" />
         </label>
         <select aria-label="Filter work mode" value={mode} onChange={e => setMode(e.target.value)} className="rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm">
-          <option value="">All work modes</option><option value="REMOTE">Remote</option><option value="HYBRID">Hybrid</option><option value="ON_SITE">On-site</option>
+          <option value="">All work modes</option><option value="REMOTE">Remote</option><option value="HYBRID">Hybrid</option><option value="ON_SITE">On-site</option><option value="UNKNOWN">Unspecified</option>
         </select>
         <button type="button" onClick={() => setHideArchived(v => !v)} aria-pressed={!hideArchived}
           className={`flex items-center gap-1.5 border rounded-lg px-3 py-2 text-sm ${hideArchived ? "bg-white border-gray-200 text-gray-600" : "bg-blue-50 border-blue-200 text-blue-700"}`}>

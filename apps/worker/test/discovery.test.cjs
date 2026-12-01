@@ -55,3 +55,22 @@ test("free-text salaries require evidence of an annual pay period", () => {
   assert.deepEqual(parseSalary("₹1,00,000 - ₹2,00,000"), {});
   assert.deepEqual(parseSalary("Annual salary: $120k - $150k"), { min: 120000, max: 150000, currency: "USD" });
 });
+
+test("regional discovery round-trips aliases and unknown work mode", () => {
+  const filters = readFilters({ region: "NCR", mode: "UNKNOWN" });
+  assert.deepEqual(readFilters(Object.fromEntries(new URLSearchParams(filterQuery(filters).slice(1)))), filters);
+  const where = discoveryWhere(filters, "owner", []);
+  assert.ok(where.AND.some(v => v.OR?.some(t => t.locationRaw?.contains === "Noida")));
+  assert.ok(where.AND.some(v => v.OR?.some(t => t.locationRaw?.contains === "Gurgaon")));
+  assert.ok(where.AND.some(v => v.workMode === "UNKNOWN"));
+});
+test("job metadata does not confuse distributed systems or updated dates with evidence", () => {
+  const { detectWorkMode } = require("../src/scrapers/text.utils.ts");
+  const { GreenhouseScraper } = require("../src/scrapers/greenhouse.scraper.ts");
+  assert.equal(detectWorkMode("Bengaluru", "Build distributed systems and remote procedures"), "UNKNOWN");
+  assert.equal(detectWorkMode("Bengaluru (Hybrid)", ""), "HYBRID");
+  assert.equal(detectWorkMode("Bengaluru", "Work arrangement: remote"), "REMOTE");
+  assert.equal(detectWorkMode("Pune", "", "on_site"), "ON_SITE");
+  const scraper = new GreenhouseScraper({ sourceUrl: "https://boards-api.greenhouse.io/v1/boards/stripe/jobs" });
+  assert.equal(scraper.normalize({ id: 1, title: "Engineer", absolute_url: "https://example.org/apply/1", updated_at: "2026-11-30" }).postedAt, undefined);
+});

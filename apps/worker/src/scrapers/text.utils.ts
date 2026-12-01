@@ -1,7 +1,7 @@
 // Shared text helpers for scraper adapters: HTML → plain text, salary parsing
 // (USD/EUR/GBP and Indian LPA / ₹ formats) and work-mode detection.
 
-export type WorkMode = "REMOTE" | "HYBRID" | "ON_SITE";
+export type WorkMode = "REMOTE" | "HYBRID" | "ON_SITE" | "UNKNOWN";
 
 const NAMED_ENTITIES: Record<string, string> = {
   amp: "&",
@@ -128,22 +128,23 @@ export function parseSalary(text: string): SalaryRange {
   return {};
 }
 
-const REMOTE_RE = /\b(remote|work from home|wfh|anywhere|distributed|telecommute)\b/i;
+const REMOTE_RE = /\b(remote|work from home|wfh|telecommute)\b/i;
 const HYBRID_RE = /\bhybrid\b/i;
-const ONSITE_RE = /\b(on-?site|in[- ]office|office[- ]based|work from office|wfo)\b/i;
+const ONSITE_RE = /\b(on[-_ ]?site|in[- ]office|office[- ]based|work from office|wfo)\b/i;
 
 /**
  * Detect work mode. Structured location text wins over the description, because
  * descriptions often mention "remote" in passing ("our remote-friendly culture").
- * Unknown defaults to ON_SITE — the old default of REMOTE inflated remote matches.
+ * Unspecified arrangements remain unknown rather than assuming office attendance.
  */
 export function detectWorkMode(locationText: string, description = "", hint?: string | null): WorkMode {
   const h = (hint ?? "").toLowerCase();
-  if (h.includes("hybrid")) return "HYBRID";
-  if (h.includes("remote")) return "REMOTE";
-  if (h.includes("onsite") || h.includes("on-site") || h.includes("on_site")) return "ON_SITE";
+  if (HYBRID_RE.test(h)) return "HYBRID";
+  if (ONSITE_RE.test(h)) return "ON_SITE";
+  if (REMOTE_RE.test(h) && !/\b(?:not|no) remote\b/.test(h)) return "REMOTE";
 
-  for (const text of [locationText, description.slice(0, 3000)]) {
+  const explicit = description.slice(0, 3000).match(/(?:work(?:place|ing)? (?:mode|arrangement|model|location)|this (?:role|position|job) is|work mode)\s*[:–-]?\s*(?:fully |100% )?(remote|hybrid|on[-_ ]?site|in[- ]office|office[- ]based)\b/i)?.[1];
+  for (const text of [locationText, explicit]) {
     if (!text) continue;
     const hybrid = HYBRID_RE.test(text);
     const remote = REMOTE_RE.test(text);
@@ -151,7 +152,7 @@ export function detectWorkMode(locationText: string, description = "", hint?: st
     if (remote) return "REMOTE";
     if (ONSITE_RE.test(text)) return "ON_SITE";
   }
-  return "ON_SITE";
+  return "UNKNOWN";
 }
 
 export function titleCase(slug: string): string {

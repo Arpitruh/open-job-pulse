@@ -96,7 +96,8 @@ export function scoreJobFit(prepared: ReturnType<typeof prepareFitProfile>, list
   const preferences: string[] = [];
   const unknown: string[] = [];
   let blocked = penalised.length > 0;
-  if (profile.preferredMode === listing.workMode) preferences.push("Preferred work mode");
+  if (listing.workMode === "UNKNOWN") unknown.push("Work mode not specified; verify arrangement");
+  else if (profile.preferredMode === listing.workMode) preferences.push("Preferred work mode");
   else if (profile.preferredMode === "REMOTE" && listing.workMode === "ON_SITE") {
     blocked = true; penalised.push("On-site role; remote preference");
   } else penalised.push("Different work mode");

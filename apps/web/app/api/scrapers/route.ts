@@ -48,7 +48,10 @@ export async function POST(req: NextRequest) {
 
   const count = await db.scraperConfig.count({ where: { workspaceId: body.workspaceId } });
   if (count >= 15) return NextResponse.json({ error: "Maximum 15 sources per workspace." }, { status: 400 });
-  const existing = await db.scraperConfig.findFirst({ where: { workspaceId: body.workspaceId, sourceUrl } });
+  const configured = await db.scraperConfig.findMany({ where: { workspaceId: body.workspaceId }, select: { adapterType: true, sourceUrl: true } });
+  const existing = configured.some(source => {
+    try { return source.adapterType === body.adapterType && validateSource(source.adapterType, source.sourceUrl) === sourceUrl; } catch { return false; }
+  });
   if (existing) return NextResponse.json({ error: "This source is already configured." }, { status: 409 });
   const scraper = await db.scraperConfig.create({
     data: {

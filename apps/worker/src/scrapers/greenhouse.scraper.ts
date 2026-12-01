@@ -39,7 +39,7 @@ export class GreenhouseScraper extends BaseScraper {
       const board = await this.request<GreenhouseBoard>({ url: base });
       this.companyName = board.data?.name?.trim() || titleCase(boardToken);
     } catch {
-      this.companyName = titleCase(boardToken);
+      this.companyName = this.config.label || titleCase(boardToken);
     }
 
     const res = await this.request<GreenhouseResponse>({ url: `${base}/jobs?content=true` });
@@ -72,7 +72,7 @@ export class GreenhouseScraper extends BaseScraper {
       applyUrl: job.absolute_url,
       descriptionRaw: description,
       // first_published is the real posting date; updated_at changes on every edit.
-      postedAt: toValidDate(job.first_published) ?? toValidDate(job.updated_at),
+      postedAt: toValidDate(job.first_published),
     };
   }
 

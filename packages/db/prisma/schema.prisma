@@ -23,6 +23,7 @@ enum WorkMode {
   REMOTE
   HYBRID
   ON_SITE
+  UNKNOWN
 }
 
 enum ApplicationStatus {
@@ -310,7 +311,7 @@ model ScraperConfig {
 
 model JobListing {
   id              String    @id @default(cuid())
-  contentHash     String    @unique   // SHA-256(company+normalizedTitle+desc)
+  contentHash     String    @unique   // Stable public application URL hash; legacy and private hashes retained
   companyName     String
   jobTitle        String
   locationRaw     String

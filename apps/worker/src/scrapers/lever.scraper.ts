@@ -40,7 +40,7 @@ export class LeverScraper extends BaseScraper {
     // Lever public Postings API (EU-hosted boards use api.eu.lever.co):
     // https://api.lever.co/v0/postings/{company}?mode=json&skip=0&limit=100
     const company = this.extractCompanySlug(this.config.sourceUrl);
-    const host = /(^|\.)eu\.lever\.co/.test(this.config.sourceUrl) ? "api.eu.lever.co" : "api.lever.co";
+    const host = new URL(this.config.sourceUrl).hostname.includes(".eu.lever.co") ? "api.eu.lever.co" : "api.lever.co";
     const postings: LeverPosting[] = [];
 
     for (let page = 0; page < MAX_PAGES; page++) {
@@ -80,7 +80,7 @@ export class LeverScraper extends BaseScraper {
 
     return {
       externalId: `lever-${job.id}`,
-      companyName: titleCase(this.extractCompanySlug(this.config.sourceUrl)),
+      companyName: this.config.label || titleCase(this.extractCompanySlug(this.config.sourceUrl)),
       jobTitle: job.text,
       locationRaw: locationText,
       employmentHint: job.categories?.commitment,

@@ -32,12 +32,8 @@ interface Props {
   workspaceId: string | null;
 }
 
-const SUGGESTED_SOURCES = [
-  { label: "Ashby", adapterType: "ASHBY", sourceUrl: "https://api.ashbyhq.com/posting-api/job-board/Ashby" },
-  { label: "Remote programming jobs", adapterType: "RSS_ATOM", sourceUrl: "https://weworkremotely.com/categories/remote-programming-jobs.rss" },
-  { label: "Stripe", adapterType: "GREENHOUSE", sourceUrl: "https://boards-api.greenhouse.io/v1/boards/stripe/jobs" },
-  { label: "Cloudflare", adapterType: "GREENHOUSE", sourceUrl: "https://boards-api.greenhouse.io/v1/boards/cloudflare/jobs" },
-];
+import { INDIA_EMPLOYER_BOARDS, OTHER_JOB_BOARDS } from "@ojp/queue/src/source-catalog";
+import { validateSource } from "@ojp/queue/src/source-policy";
 
 const ADAPTER_TYPES = [
   { value: "GREENHOUSE", label: "Greenhouse" },
@@ -227,11 +223,11 @@ export default function ScraperSettings({ scrapers, workspaceId }: Props) {
       )}
 
       <section className="bg-white rounded-xl border border-gray-200 p-4 space-y-3">
-        <h2 className="font-semibold text-gray-900 text-sm">Suggested job sources</h2>
-        <p className="text-xs text-gray-500">Add official public career boards. New listings are queued for matching with your profile.</p>
+        <h2 className="font-semibold text-gray-900 text-sm">Suggested employer boards</h2>
+        <p className="text-xs text-gray-500">India-relevant and global employer boards. Availability and locations vary; each source is checked for crawler access.</p>
         <div className="grid gap-2 sm:grid-cols-2">
-          {SUGGESTED_SOURCES.map(source => (
-            <button key={source.sourceUrl} disabled={saving || !workspaceId || scrapers.some(s => s.sourceUrl === source.sourceUrl)}
+          {[...INDIA_EMPLOYER_BOARDS, ...OTHER_JOB_BOARDS].map(source => (
+            <button key={source.sourceUrl} disabled={saving || !workspaceId || scrapers.some(s => { try { return s.adapterType === source.adapterType && validateSource(s.adapterType, s.sourceUrl) === source.sourceUrl; } catch { return false; } })}
               onClick={() => handleAdd({ ...source, cronSchedule: "0 */4 * * *" })}
               className="border border-gray-200 rounded-lg px-3 py-2 text-left text-sm text-blue-700 disabled:opacity-50 hover:bg-blue-50">
               + {source.label}

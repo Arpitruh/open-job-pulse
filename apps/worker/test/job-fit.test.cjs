@@ -86,3 +86,9 @@ test("rank excludes blocked or irrelevant jobs, orders consistently and retains 
   assert.deepEqual(where.AND[0].OR, [{ ownerUserId: null }, { ownerUserId: "owner" }]);
   assert.ok(where.AND.some(v => v.matches?.none?.userId === "owner"));
 });
+
+test("unknown work mode is evidence to verify, not an on-site exclusion", () => {
+  const result = fit(profile(), listing({ workMode: "UNKNOWN" }));
+  assert.equal(result.breakdown.blocked, false);
+  assert.ok(result.breakdown.unknown.some(t => t.includes("Work mode not specified")));
+});

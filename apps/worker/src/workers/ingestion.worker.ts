@@ -1,42 +1,10 @@
 import { Worker, type Job } from "bullmq";
 import { redisConnection, matchingQueue } from "@ojp/queue";
 import { db } from "@ojp/db";
-import { validateSource } from "@ojp/queue/src/source-policy";
-import { GreenhouseScraper } from "../scrapers/greenhouse.scraper";
-import { LeverScraper } from "../scrapers/lever.scraper";
-import { RssScraper } from "../scrapers/rss.scraper";
-import { AshbyScraper } from "../scrapers/ashby.scraper";
-import { WorkdayScraper } from "../scrapers/workday.scraper";
+import { buildScraper } from "../lib/build-scraper";
 import { RobotsDisallowedError } from "../scrapers/robots.checker";
 import type { RunScraperJob } from "@ojp/queue";
 import { withinTime } from "../lib/within-time";
-
-function buildScraper(config: any) {
-  const scraperConfig = {
-    id: config.scraperConfigId,
-    label: config.label ?? config.adapterType,
-    sourceUrl: config.sourceUrl,
-    workspaceId: config.workspaceId,
-    requestsPerMin: config.requestsPerMin ?? 10,
-    delayMs: config.delayMs ?? 1000,
-    maxRetries: config.maxRetries ?? 3,
-  };
-
-  switch (config.adapterType) {
-    case "GREENHOUSE":
-      return new GreenhouseScraper(scraperConfig);
-    case "LEVER":
-      return new LeverScraper(scraperConfig);
-    case "RSS_ATOM":
-      return new RssScraper(scraperConfig);
-    case "ASHBY":
-      return new AshbyScraper(scraperConfig);
-    case "WORKDAY":
-      return new WorkdayScraper(scraperConfig);
-    default:
-      throw new Error(`Unknown adapter type: ${config.adapterType}`);
-  }
-}
 
 export async function processIngestionJob(job: Pick<Job<RunScraperJob>, "data">) {
     const { scraperConfigId } = job.data;
@@ -58,7 +26,6 @@ export async function processIngestionJob(job: Pick<Job<RunScraperJob>, "data">)
     });
 
     try {
-      validateSource(scraperConfig.adapterType, scraperConfig.sourceUrl);
       const scraper = buildScraper({
         scraperConfigId,
         label: scraperConfig.label,

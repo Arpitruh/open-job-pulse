@@ -19,12 +19,14 @@ const workModeColors: Record<string, string> = {
   REMOTE: "bg-green-100 text-green-700",
   HYBRID: "bg-yellow-100 text-yellow-700",
   ON_SITE: "bg-gray-100 text-gray-600",
+  UNKNOWN: "bg-gray-100 text-gray-600",
 };
 
 const workModeLabels: Record<string, string> = {
   REMOTE: "🌍 Remote",
   HYBRID: "🏢 Hybrid",
   ON_SITE: "📍 On-site",
+  UNKNOWN: "Work mode unspecified",
 };
 
 function ScoreBadge({ score }: { score: number }) {

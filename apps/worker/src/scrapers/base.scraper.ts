@@ -1,10 +1,10 @@
 import axios, { type AxiosInstance, type AxiosRequestConfig, type AxiosResponse } from "axios";
-import { db } from "@ojp/db";
+import { db, type Prisma } from "@ojp/db";
 import { checkRobots } from "./robots.checker";
 import crypto from "crypto";
 import { safeHttpConfig } from "../lib/safe-http";
 import { companyKey, inferEmploymentType, inferExperienceLevel } from "@ojp/queue/src/job-metadata";
-import { safePublicUrl } from "@ojp/queue/src/source-policy";
+import { canonicalJobUrl } from "@ojp/queue/src/source-policy";
 import {
   detectWorkMode,
   parseSalary,
@@ -40,6 +40,7 @@ export interface RawJobListing {
 
 export interface NormalizedListing extends RawJobListing {
   contentHash: string;
+  originalApplyUrl: string;
   sourcePortal: string;
 }
 
@@ -85,17 +86,6 @@ export abstract class BaseScraper {
 
   // ── Helpers available to adapters ─────────────────────────────────────────
 
-  /** SHA-256 content hash used for de-duplication. */
-  protected computeHash(companyName: string, jobTitle: string, description: string, location = ""): string {
-    const normalized = [
-      companyName.toLowerCase().trim(),
-      jobTitle.toLowerCase().trim(),
-      location.toLowerCase().trim(),
-      description.replace(/\s+/g, " ").slice(0, 500).toLowerCase().trim(),
-    ].join("|");
-    return crypto.createHash("sha256").update(normalized).digest("hex");
-  }
-
   protected detectWorkMode(locationText: string, description = "", hint?: string | null): WorkMode {
     return detectWorkMode(locationText, description, hint);
   }
@@ -135,6 +125,7 @@ export abstract class BaseScraper {
    * honours Retry-After, and uses the scraper's configured maxRetries.
    */
   protected async request<T = unknown>(cfg: AxiosRequestConfig): Promise<AxiosResponse<T>> {
+    await checkRobots(this.http.getUri(cfg), ROBOTS_AGENT_TOKEN);
     const maxAttempts = Math.max(1, (this.config.maxRetries ?? 3) + 1);
     for (let attempt = 1; ; attempt++) {
       await this.throttle();
@@ -193,14 +184,15 @@ export abstract class BaseScraper {
         result.errors++;
         continue;
       }
-      try { const url = safePublicUrl(raw.applyUrl); url.hash = ""; raw.applyUrl = url.toString(); } catch { result.errors++; continue; }
+      const originalApplyUrl = raw.applyUrl;
+      try { raw.applyUrl = canonicalJobUrl(raw.applyUrl); } catch { result.errors++; continue; }
       const postedAt = toValidDate(raw.postedAt);
       if (postedAt && cutoff && postedAt.getTime() < cutoff) {
         result.stale++;
         continue;
       }
       const descriptionRaw = (raw.descriptionRaw ?? "").slice(0, DESCRIPTION_LIMIT);
-      const contentHash = this.computeHash(raw.companyName, raw.jobTitle, descriptionRaw, raw.locationRaw);
+      const contentHash = crypto.createHash("sha256").update("public|" + raw.applyUrl).digest("hex");
       if (seen.has(contentHash) || seen.has(raw.applyUrl)) {
         result.skipped++;
         continue;
@@ -209,6 +201,7 @@ export abstract class BaseScraper {
       seen.add(raw.applyUrl);
       candidates.push({
         ...raw,
+        originalApplyUrl,
         jobTitle: raw.jobTitle.trim(),
         companyName: raw.companyName.trim() || this.config.label,
         locationRaw: raw.locationRaw?.trim() || "Not specified",
@@ -219,9 +212,8 @@ export abstract class BaseScraper {
       });
     }
 
-    // Batched de-duplication against the DB — one query per 200 listings
-    // instead of one per listing. Matching on applyUrl as well as contentHash
-    // stops a re-ingest when a company edits a description.
+    // Batch lookup by stable public URL hash or legacy exact application URLs.
+    // Existing rows keep their IDs and tracker history when the board edits a job.
     for (let i = 0; i < candidates.length; i += DB_BATCH) {
       const batch = candidates.slice(i, i + DB_BATCH);
       const existing = await db.jobListing.findMany({
@@ -229,10 +221,10 @@ export abstract class BaseScraper {
           ownerUserId: null,
           OR: [
             { contentHash: { in: batch.map((c) => c.contentHash) } },
-            { applyUrl: { in: batch.map((c) => c.applyUrl) } },
+            { applyUrl: { in: batch.flatMap((c) => [c.applyUrl, c.originalApplyUrl]) } },
           ],
         },
-        select: { id: true, contentHash: true, applyUrl: true, employmentType: true, experienceLevel: true },
+        select: { id: true, contentHash: true, applyUrl: true, sourcePortal: true, companyName: true, jobTitle: true, locationRaw: true, descriptionRaw: true, workMode: true, employmentType: true, experienceLevel: true, baseSalaryMin: true, baseSalaryMax: true, currency: true, postedAt: true, deadlineAt: true },
       });
       const known = new Map(existing.flatMap(e => [[e.contentHash, e], [e.applyUrl, e]] as const));
       const observedAt = new Date();
@@ -241,23 +233,34 @@ export abstract class BaseScraper {
         data: { lastSeenAt: observedAt },
       });
 
+      const fresh = [];
+      const updates: Prisma.PrismaPromise<unknown>[] = [];
       for (const listing of batch) {
-        const duplicate = known.get(listing.contentHash) ?? known.get(listing.applyUrl);
+        const duplicate = known.get(listing.contentHash) ?? known.get(listing.applyUrl) ?? known.get(listing.originalApplyUrl);
         const employmentType = inferEmploymentType(listing.jobTitle, listing.employmentHint);
         const experienceLevel = inferExperienceLevel(listing.jobTitle);
         if (duplicate) {
-          if ((duplicate.employmentType === "UNKNOWN" && employmentType !== "UNKNOWN") || (duplicate.experienceLevel === "UNKNOWN" && experienceLevel !== "UNKNOWN")) {
-            await db.jobListing.update({ where: { id: duplicate.id }, data: {
-              ...(employmentType !== "UNKNOWN" ? { employmentType } : {}),
-              ...(experienceLevel !== "UNKNOWN" ? { experienceLevel } : {}),
-            }});
+          if (duplicate.sourcePortal === listing.sourcePortal) {
+            const data = {
+              companyName: listing.companyName, companyKey: companyKey(listing.companyName),
+              jobTitle: listing.jobTitle, locationRaw: listing.locationRaw, descriptionRaw: listing.descriptionRaw,
+              workMode: listing.workMode, employmentType, experienceLevel, applyUrl: listing.applyUrl,
+              baseSalaryMin: listing.baseSalaryMin ?? null, baseSalaryMax: listing.baseSalaryMax ?? null,
+              currency: listing.currency ?? null, postedAt: listing.postedAt ?? null, deadlineAt: listing.deadlineAt ?? null,
+            };
+            const changed = Object.entries(data).some(([key, value]) => key !== "companyKey" &&
+              String(duplicate[key as keyof typeof duplicate]) !== String(value));
+            if (changed) {
+              const fitChanged = ["companyName", "jobTitle", "locationRaw", "descriptionRaw", "workMode", "baseSalaryMin", "baseSalaryMax", "currency"].some(key =>
+                duplicate[key as keyof typeof duplicate] !== data[key as keyof typeof data]);
+              updates.push(db.jobListing.update({ where: { id: duplicate.id }, data }));
+              if (fitChanged) updates.push(db.$executeRaw`UPDATE job_listings SET "listingVector384" = NULL, "listingVector1536" = NULL WHERE id = ${duplicate.id}`);
+            }
           }
           result.skipped++;
           continue;
         }
-        try {
-          const created = await db.jobListing.create({
-            data: {
+        fresh.push({
               contentHash: listing.contentHash,
               companyName: listing.companyName,
               companyKey: companyKey(listing.companyName),
@@ -272,20 +275,14 @@ export abstract class BaseScraper {
               sourcePortal: listing.sourcePortal,
               descriptionRaw: listing.descriptionRaw,
               postedAt: listing.postedAt,
-            },
-            select: { id: true },
-          });
-          result.listingIds.push(created.id);
-          result.ingested++;
-        } catch (err: any) {
-          // A concurrent run inserted the same listing first — not an error.
-          if (err?.code === "P2002") {
-            result.skipped++;
-            continue;
-          }
-          console.error(`[${this.sourcePortal}] Error saving "${listing.jobTitle}":`, err?.message);
-          result.errors++;
-        }
+        });
+      }
+      if (updates.length) await db.$transaction(updates);
+      if (fresh.length) {
+        const inserted = await db.jobListing.createManyAndReturn({ data: fresh, skipDuplicates: true, select: { id: true } });
+        result.listingIds.push(...inserted.map(row => row.id));
+        result.ingested += inserted.length;
+        result.skipped += fresh.length - inserted.length;
       }
     }
 
