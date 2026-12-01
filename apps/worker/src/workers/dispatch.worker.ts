@@ -1,8 +1,9 @@
 import { Worker, type Job } from "bullmq";
 import { redisConnection } from "@ojp/queue";
 import { db } from "@ojp/db";
-import { sendMatchNotification, bot } from "../telegram/bot";
-import { sendTemplatedNotification } from "../notifications/client";
+import { sendMatchNotification } from "../telegram/bot";
+import { deliverEmailDigest } from "../lib/email-digest";
+import { activePublicListing } from "@ojp/queue/src/alerts";
 import type {
   SendTelegramJob,
   SendEmailDigestJob,
@@ -18,7 +19,7 @@ export const dispatchWorker = new Worker(
       case "send-telegram":
         return handleTelegram(job.data as SendTelegramJob);
       case "send-email-digest":
-        return handleEmailDigest(job.data as SendEmailDigestJob);
+        return deliverEmailDigest(db, job.data as SendEmailDigestJob);
       case "send-webhook":
         return handleWebhook(job.data as SendWebhookJob);
       default:
@@ -35,8 +36,9 @@ export const dispatchWorker = new Worker(
 
 // ── Telegram dispatch ─────────────────────────────────────────────────────────
 async function handleTelegram(data: SendTelegramJob) {
-  const match = await db.jobMatch.findUnique({
-    where: { id: data.jobMatchId },
+  const match = await db.jobMatch.findFirst({
+    where: { id: data.jobMatchId, userId: data.userId, status: "DISCOVERED", jobListing: activePublicListing(new Date()),
+      user: { profile: { is: { telegramChatId: data.chatId } } } },
     include: {
       jobListing: {
         select: {
@@ -55,96 +57,16 @@ async function handleTelegram(data: SendTelegramJob) {
 
   if (!match) return;
 
+  // Telegram lacks provider idempotency. Reserve one attempt before the
+  // request, so an ambiguous timeout cannot trigger duplicate pushes.
+  const key = `openjobpulse:telegram:${match.id}`;
+  const claim = await db.notificationLog.createMany({ skipDuplicates: true, data: [{
+    dedupeKey: key, userId: data.userId, channel: "telegram", destination: data.chatId,
+    payloadSnapshot: { matchId: match.id, attempted: true }, delivered: false,
+  }] });
+  if (!claim.count) return;
   const delivered = await sendMatchNotification(data.chatId, match);
-
-  await db.notificationLog.create({
-    data: {
-      userId: data.userId,
-      channel: "telegram",
-      destination: data.chatId,
-      payloadSnapshot: { matchId: data.jobMatchId },
-      delivered,
-    },
-  });
-}
-
-// ── Email digest ──────────────────────────────────────────────────────────────
-async function handleEmailDigest(data: SendEmailDigestJob) {
-  const user = await db.user.findUnique({
-    where: { id: data.userId },
-    select: { email: true },
-  });
-
-  if (!user) return;
-
-  // Get recent unnotified matches
-  const since =
-    data.digestType === "daily"
-      ? new Date(Date.now() - 24 * 60 * 60 * 1000)
-      : data.digestType === "weekly"
-      ? new Date(Date.now() - 7 * 24 * 60 * 60 * 1000)
-      : new Date(Date.now() - 60 * 60 * 1000);
-
-  const matches = await db.jobMatch.findMany({
-    where: {
-      userId: data.userId,
-      status: "DISCOVERED",
-      createdAt: { gte: since },
-    },
-    include: {
-      jobListing: {
-        select: {
-          jobTitle: true,
-          companyName: true,
-          workMode: true,
-          baseSalaryMin: true,
-          applyUrl: true,
-        },
-      },
-    },
-    take: 10,
-    orderBy: { similarityScore: "desc" },
-  });
-
-  if (matches.length === 0) return;
-
-  // Notification Service owns templates and delivery. We only submit safe,
-  // structured text so a job description cannot inject markup into an email.
-  const jobLines = matches.map((m, i) => {
-    const title = m.jobListing.jobTitle.replace(/[\r\n]+/g, " ").slice(0, 160);
-    const company = m.jobListing.companyName.replace(/[\r\n]+/g, " ").slice(0, 160);
-    const url = m.jobListing.applyUrl;
-    return `${i + 1}. ${title} at ${company} (${Math.round(m.similarityScore * 100)}% match) — ${url}`;
-  });
-  const notification = await sendTemplatedNotification({
-    recipient: user.email,
-    templateId: process.env.NOTIFICATION_SERVICE_JOB_DIGEST_TEMPLATE ?? "openjobpulse-job-digest",
-    payloadData: {
-      name: user.email.split("@")[0] ?? "there",
-      matchCount: matches.length,
-      digestType: data.digestType,
-      jobs: jobLines.join("\n"),
-      dashboardUrl: `${(process.env.APP_URL ?? process.env.NEXTAUTH_URL ?? "").replace(/\/$/, "")}/kanban`,
-    },
-    idempotencyKey: `openjobpulse:digest:${data.userId}:${data.digestType}:${matches.map((m) => m.id).sort().join(",")}`,
-  });
-
-  // 202/queued means accepted for asynchronous processing, NOT delivered.
-  await db.notificationLog.create({
-    data: {
-      userId: data.userId,
-      channel: "email",
-      destination: user.email,
-      payloadSnapshot: {
-        matchCount: matches.length,
-        digestType: data.digestType,
-        provider: "notification-service",
-        notificationId: notification.notificationId,
-        acceptedStatus: notification.status,
-      },
-      delivered: false,
-    },
-  });
+  await db.notificationLog.update({ where: { dedupeKey: key }, data: { delivered } });
 }
 
 // ── Webhook dispatch ──────────────────────────────────────────────────────────

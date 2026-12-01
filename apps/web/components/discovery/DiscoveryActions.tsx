@@ -3,7 +3,7 @@
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { Bookmark, Check, Star, Trash2, Plus, Link2 } from "lucide-react";
+import { Bookmark, Check, Star, Trash2, Plus, Link2, Bell, BellOff } from "lucide-react";
 import { toast } from "sonner";
 import { EMPLOYMENT_TYPES } from "@ojp/queue/src/job-metadata";
 import type { DiscoveryFilters } from "@/lib/discovery-filters";
@@ -50,7 +50,7 @@ export function WatchCompanyButton({ company, watched }: { company: string; watc
 
 export function DiscoveryControls({ filters, searches, watches, watchUrl }: {
   filters: DiscoveryFilters;
-  searches: { id: string; name: string; url: string }[];
+  searches: { id: string; name: string; url: string; alertEnabled: boolean; lastChecked: string | null }[];
   watches: { id: string; companyName: string; url: string }[];
   watchUrl: string;
 }) {
@@ -64,8 +64,9 @@ export function DiscoveryControls({ filters, searches, watches, watchUrl }: {
   return <aside className="space-y-4 min-w-0">
     <section className="bg-white rounded-xl border border-gray-200 p-4 space-y-3">
       <h2 className="font-semibold flex items-center gap-2 text-gray-900"><Bookmark size={16} className="text-blue-600" /> Saved searches</h2>
-      <p className="text-xs text-gray-500">Save your current job filters and return to them anytime.</p>
-      {searches.length ? <ul className="divide-y divide-gray-100">{searches.map(s => <li key={s.id} className="flex items-center gap-2 py-2"><Link href={s.url} className="flex-1 min-w-0 break-words text-sm text-blue-700 hover:underline">{s.name}</Link><button aria-label={`Delete search ${s.name}`} disabled={busy} className="text-gray-400 hover:text-red-600" onClick={() => run({ action: "delete_search", id: s.id }, "Search deleted")}><Trash2 size={14} /></button></li>)}</ul> : <p className="text-xs text-gray-400">No saved searches yet.</p>}
+      <p className="text-xs text-gray-500">Save filters and enable in-app alerts for newly discovered jobs. Alerts check on the next worker run.</p>
+      {searches.length ? <ul className="divide-y divide-gray-100">{searches.map(s => <li key={s.id} className="py-2"><div className="flex items-center gap-2"><Link href={s.url} className="flex-1 min-w-0 break-words text-sm text-blue-700 hover:underline">{s.name}</Link><button aria-label={s.alertEnabled ? `Pause alerts for ${s.name}` : `Enable alerts for ${s.name}`} aria-pressed={s.alertEnabled} disabled={busy} className={s.alertEnabled ? "text-blue-600" : "text-gray-400 hover:text-blue-600"} onClick={() => run({ action: "search_alert", id: s.id, enabled: !s.alertEnabled }, s.alertEnabled ? "Alerts paused" : "Alerts enabled for new listings")}>{s.alertEnabled ? <Bell size={16} /> : <BellOff size={16} />}</button><button aria-label={`Delete search ${s.name}`} disabled={busy} className="text-gray-400 hover:text-red-600" onClick={() => run({ action: "delete_search", id: s.id }, "Search deleted")}><Trash2 size={14} /></button></div>{s.alertEnabled && <p className="text-xs text-gray-500 mt-1">{s.lastChecked ? "Alerts on · Checked " + new Date(s.lastChecked).toLocaleDateString() : "Alerts on · Awaiting scan"}</p>}</li>)}</ul> : <p className="text-xs text-gray-400">No saved searches yet.</p>}
+      <Link href="/alerts" className="text-xs text-blue-700 font-medium hover:underline">Open alert inbox →</Link>
       <form className="flex gap-2" onSubmit={e => submit(e, "save_search")}><input className={input} aria-label="Search name" name="name" placeholder="e.g. India product jobs" required maxLength={70} /><button className={primary} disabled={busy} aria-label="Save current search"><Plus size={16} /></button></form>
     </section>
     <section className="bg-white rounded-xl border border-gray-200 p-4 space-y-3">

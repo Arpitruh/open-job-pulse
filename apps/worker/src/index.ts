@@ -7,6 +7,7 @@ import "./email/digest";
 import { bot } from "./telegram/bot";
 import { redisConnection, ingestionQueue, matchingQueue, dispatchQueue, aiQueue, schedulerQueue } from "@ojp/queue";
 import { db } from "@ojp/db";
+import { scanJobAlerts } from "./lib/job-alerts";
 import { workerHealthKeys } from "@ojp/queue/src/worker-health";
 
 const ingestionWorker = createIngestionWorker();
@@ -16,6 +17,11 @@ const matchingWorker = createMatchingWorker();
 // from a healthy web deployment. No public endpoint or user data is involved.
 const HEARTBEAT_KEY = workerHealthKeys().heartbeat;
 const HEARTBEAT_TTL_SECONDS = 90;
+let alertTimer: ReturnType<typeof setInterval> | undefined;
+let alertScan: Promise<unknown> | undefined;
+function scanAlerts() {
+  if (!stopping && !alertScan) alertScan = scanJobAlerts(db).then(report => console.log("[Job Alerts]", JSON.stringify(report))).catch(() => console.warn("[Job Alerts] Scan unavailable")).finally(() => { alertScan = undefined; });
+}
 let heartbeatTimer: ReturnType<typeof setInterval> | undefined;
 let telegramStarted = false;
 let stopping = false;
@@ -41,6 +47,8 @@ async function main() {
 
   await writeHeartbeat();
   heartbeatTimer = setInterval(() => { void writeHeartbeat(); }, 30_000);
+  scanAlerts();
+  alertTimer = setInterval(scanAlerts, 10 * 60 * 1000);
 
   if (process.env.TELEGRAM_BOT_TOKEN && process.env.TELEGRAM_BOT_TOKEN !== "placeholder") {
     try {
@@ -60,6 +68,8 @@ async function shutdown() {
   if (stopping) return;
   stopping = true;
   if (heartbeatTimer) clearInterval(heartbeatTimer);
+  if (alertTimer) clearInterval(alertTimer);
+  await alertScan;
   console.log("[Worker] Graceful shutdown initiated");
   if (telegramStarted) bot.stop("SIGTERM");
   // Stop accepting jobs before closing the shared Redis/Prisma connections.

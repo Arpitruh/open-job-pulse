@@ -8,6 +8,7 @@ import { safePublicUrl } from "@ojp/queue/src/source-policy";
 import { companyKey, EMPLOYMENT_TYPES, inferExperienceLevel } from "@ojp/queue/src/job-metadata";
 import { prepareFitProfile, scoreJobFit } from "@ojp/queue/src/job-fit";
 import { fitProfileSelection } from "@/lib/recommendations";
+import { enabledSearchReset } from "@/lib/alerts";
 import { filterSchema, visibleListing } from "@/lib/discovery-filters";
 
 const str = (max: number) => z.string().trim().min(1).max(max);
@@ -23,6 +24,7 @@ const schema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("watch"), company: str(100) }),
   z.object({ action: z.literal("unwatch"), company: str(100) }),
   z.object({ action: z.literal("save_search"), name: str(70), filters: filterSchema }),
+  z.object({ action: z.literal("search_alert"), id: str(100), enabled: z.boolean() }),
   z.object({ action: z.literal("delete_search"), id: str(100) }),
 ]);
 
@@ -49,11 +51,16 @@ export async function POST(req: NextRequest) {
       if (await db.savedSearch.count({ where: { userId } }) >= 30 &&
           !await db.savedSearch.findUnique({ where: { userId_name: { userId, name: body.name } } }))
         return NextResponse.json({ error: "Maximum 30 saved searches." }, { status: 400 });
+      const previous = await db.savedSearch.findUnique({ where: { userId_name: { userId, name: body.name } } });
       await db.savedSearch.upsert({
         where: { userId_name: { userId, name: body.name } },
         create: { userId, name: body.name, filters: body.filters },
-        update: { filters: body.filters },
+        update: { filters: body.filters, ...enabledSearchReset(!!previous?.alertSince) },
       });
+    } else if (body.action === "search_alert") {
+      const search = await db.savedSearch.findFirst({ where: { id: body.id, userId }, select: { alertSince: true } });
+      if (!search) return NextResponse.json({ error: "Saved search not found." }, { status: 404 });
+      if (!!search.alertSince !== body.enabled) await db.savedSearch.updateMany({ where: { id: body.id, userId, alertSince: search.alertSince }, data: enabledSearchReset(body.enabled) });
     } else if (body.action === "delete_search") {
       await db.savedSearch.deleteMany({ where: { id: body.id, userId } });
     } else {

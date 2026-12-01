@@ -1,7 +1,7 @@
 import type { Prisma } from "@ojp/db";
 
-export const MATCH_STATUSES = ["DISCOVERED", "APPLIED", "INTERVIEWING", "OFFER_RECEIVED", "REJECTED", "ARCHIVED"] as const;
-export type MatchStatus = typeof MATCH_STATUSES[number];
+import { MATCH_STATUSES, type MatchStatus } from "@ojp/queue/src/tracker-statuses";
+export { MATCH_STATUSES, type MatchStatus };
 export const STATUS_LABELS: Record<MatchStatus, string> = {
   DISCOVERED: "Discovered", APPLIED: "Applied", INTERVIEWING: "Interviewing",
   OFFER_RECEIVED: "Offer received", REJECTED: "Rejected", ARCHIVED: "Archived",

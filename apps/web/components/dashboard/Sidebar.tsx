@@ -6,6 +6,7 @@ import { signOut } from "next-auth/react";
 import {
   LayoutDashboard,
   Search,
+  Bell,
   Kanban,
   BrainCircuit,
   BarChart3,
@@ -19,6 +20,7 @@ import { cn } from "@/lib/utils";
 const navItems = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { href: "/discover", label: "Discover Jobs", icon: Search },
+  { href: "/alerts", label: "Job Alerts", icon: Bell },
   { href: "/kanban", label: "Job Board", icon: Kanban },
   { href: "/skills-gap", label: "Skills Gap", icon: BrainCircuit },
   { href: "/analytics", label: "Analytics", icon: BarChart3 },

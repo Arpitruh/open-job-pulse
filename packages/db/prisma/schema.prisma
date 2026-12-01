@@ -141,6 +141,12 @@ model User {
   optimizationRuns  ResumeOptimizationRun[]
   skillsGapReports  SkillsGapReport[]
   savedSearches     SavedSearch[]
+  jobAlerts         JobAlert[]
+  emailDigestBatches EmailDigestBatch[]
+  profileAlertSince DateTime?
+  profileAlertCursorAt DateTime?
+  profileAlertCursorId String?
+  profileAlertLastCheckedAt DateTime?
   companyWatches    CompanyWatch[]
   privateListings  JobListing[]
 
@@ -345,6 +351,7 @@ model JobListing {
   discoveredAt    DateTime  @default(now())
 
   matches         JobMatch[]
+  jobAlerts       JobAlert[]
 
   @@index([companyName])
   @@index([discoveredAt])
@@ -362,6 +369,8 @@ model JobListing {
 // ═══════════════════════════════════════════════════════════
 
 model JobMatch {
+  emailDigestBatchId String?
+  emailDigestBatch EmailDigestBatch? @relation(fields: [emailDigestBatchId], references: [id], onDelete: SetNull)
   id              String            @id @default(cuid())
   workspaceId     String
   workspace       Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
@@ -390,6 +399,7 @@ model JobMatch {
   @@unique([userId, jobListingId])
   @@index([workspaceId, status])
   @@index([userId, status])
+  @@index([userId, emailDigestBatchId, createdAt])
   @@map("job_matches")
 }
 
@@ -410,6 +420,7 @@ model ActivityEntry {
 // ═══════════════════════════════════════════════════════════
 
 model NotificationLog {
+  dedupeKey       String?   @unique
   id              String    @id @default(cuid())
   userId          String
   user            User      @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -527,9 +538,44 @@ model SavedSearch {
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   name      String
   filters   Json
+  alertSince DateTime?
+  alertCursorAt DateTime?
+  alertCursorId String?
+  alertLastCheckedAt DateTime?
   createdAt DateTime @default(now())
   @@unique([userId, name])
+  @@index([alertSince, alertLastCheckedAt])
   @@map("saved_searches")
+}
+
+model JobAlert {
+  id           String @id @default(cuid())
+  userId       String
+  user         User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  jobListingId String
+  jobListing   JobListing @relation(fields: [jobListingId], references: [id], onDelete: Cascade)
+  reason       String // saved_search | profile
+  searchName   String?
+  createdAt    DateTime @default(now())
+  readAt       DateTime?
+  @@unique([userId, jobListingId])
+  @@index([userId, readAt, createdAt])
+  @@map("job_alerts")
+}
+
+model EmailDigestBatch {
+  id        String @id @default(cuid())
+  userId    String
+  user      User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  digestType String
+  status    String @default("pending") // pending | accepted | cancelled
+  payload   Json
+  createdAt DateTime @default(now())
+  acceptedAt DateTime?
+  providerNotificationId String?
+  matches JobMatch[]
+  @@index([userId, status, createdAt])
+  @@map("email_digest_batches")
 }
 
 model CompanyWatch {

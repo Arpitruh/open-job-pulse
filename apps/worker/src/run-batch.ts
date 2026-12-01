@@ -56,8 +56,10 @@ async function main() {
     await writeHeartbeat();
     heartbeat = setInterval(() => { void writeHeartbeat(); }, 30_000);
 
+    const { scanJobAlerts } = await import("./lib/job-alerts");
     report.scheduled = await enqueueDueSources();
     await reconcileMatching();
+    if (Date.now() + 3000 < deadline) console.log("[Batch] Job alerts", JSON.stringify(await scanJobAlerts(db, new Date(), Math.min(deadline, Date.now() + 30000))));
     const { createIngestionWorker } = await import("./workers/ingestion.worker");
     const { createMatchingWorker } = await import("./workers/matching.worker");
     workers.push(createIngestionWorker(), createMatchingWorker());
@@ -79,6 +81,7 @@ async function main() {
     // Pause intake before waiting for already-claimed work. No job is removed.
     await Promise.all(workers.map(worker => worker.pause(true)));
     await Promise.all(workers.map(worker => worker.close()));
+    if (Date.now() + 3000 < deadline) console.log("[Batch] Job alerts after ingestion", JSON.stringify(await scanJobAlerts(db, new Date(), Math.min(deadline, Date.now() + 30000))));
     report.remaining = await remaining();
     report.sourcesFailed = await db.scraperConfig.count({ where: { lastRunAt: { gte: new Date(report.startedAt) }, lastRunStatus: "failed" } });
     report.status = report.remaining || report.failed || report.sourcesFailed ? "partial" : "drained";

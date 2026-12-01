@@ -104,7 +104,7 @@ export default async function DiscoverPage({ searchParams }: { searchParams: Pro
         })}
         <nav aria-label="Job results pagination" className="flex justify-between items-center text-sm">{page > 1 ? <Link className="text-blue-600 flex items-center gap-1" href={href(page - 1)}><ChevronLeft size={16} /> Previous</Link> : <span />}{page < 500 && page * PAGE_SIZE < count && <Link className="text-blue-600 flex items-center gap-1" href={href(page + 1)}>Next <ChevronRight size={16} /></Link>}</nav>
       </section>
-      <DiscoveryControls filters={filters} searches={searches.map(s => ({ id: s.id, name: s.name, url: "/discover" + filterQuery(readFilters(s.filters)) }))} watches={watches.map(w => ({ id: w.id, companyName: w.companyName, url: "/discover" + filterQuery(readFilters({ company: w.companyName })) }))} watchUrl={"/discover" + filterQuery({ ...filters, watch: "1" })} />
+      <DiscoveryControls filters={filters} searches={searches.map(s => ({ id: s.id, name: s.name, alertEnabled: !!s.alertSince, lastChecked: s.alertLastCheckedAt?.toISOString() ?? null, url: "/discover" + filterQuery(readFilters(s.filters)) }))} watches={watches.map(w => ({ id: w.id, companyName: w.companyName, url: "/discover" + filterQuery(readFilters({ company: w.companyName })) }))} watchUrl={"/discover" + filterQuery({ ...filters, watch: "1" })} />
     </div>
   </div>;
 }

@@ -3,20 +3,24 @@
 import { useState } from "react";
 import { toast } from "sonner";
 import { useRouter } from "next/navigation";
-import { Loader2, MessageCircle, Mail } from "lucide-react";
+import Link from "next/link";
+import { Loader2, MessageCircle, Mail, Bell } from "lucide-react";
 
 interface Props {
   telegramChatId: string | null;
   emailDigest: string;
+  profileAlerts: boolean;
+  lastChecked: string | null;
 }
 
 export default function NotificationSettings({
   telegramChatId,
-  emailDigest,
+  emailDigest, profileAlerts, lastChecked,
 }: Props) {
   const router = useRouter();
   const [chatId, setChatId] = useState(telegramChatId ?? "");
   const [digest, setDigest] = useState(emailDigest);
+  const [alerts, setAlerts] = useState(profileAlerts);
   const [saving, setSaving] = useState(false);
 
   async function handleSave() {
@@ -28,13 +32,14 @@ export default function NotificationSettings({
         body: JSON.stringify({
           telegramChatId: chatId || null,
           emailDigest: digest,
+          profileAlerts: alerts,
         }),
       });
-      if (!res.ok) throw new Error();
+      if (!res.ok) throw new Error((await res.json()).error || "Failed to save");
       toast.success("Notification settings saved");
       router.refresh();
-    } catch {
-      toast.error("Failed to save");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Failed to save");
     } finally {
       setSaving(false);
     }
@@ -43,6 +48,14 @@ export default function NotificationSettings({
   return (
     <div className="max-w-2xl mx-auto space-y-6">
       <h1 className="text-xl font-bold text-gray-900">Notifications</h1>
+
+      <section className="bg-white rounded-xl border border-gray-200 p-6 space-y-3">
+        <h2 className="font-semibold text-gray-900 text-sm flex items-center gap-2"><Bell className="w-4 h-4 text-blue-600" /> In-app job alerts</h2>
+        <label className="flex items-center justify-between gap-3 text-sm text-gray-800"><span>New jobs recommended for your profile</span><input type="checkbox" checked={alerts} onChange={e => setAlerts(e.target.checked)} className="w-5 h-5" /></label>
+        <p className="text-xs text-gray-500">Only newly discovered active jobs after enabling alerts. Scans run with the background worker. Saved-search alerts are managed in Discover.</p>
+        {profileAlerts && <p className="text-xs text-gray-500">{lastChecked ? "Last checked: " + new Date(lastChecked).toLocaleString() : "Awaiting first scan"}</p>}
+        <div className="flex gap-4 text-xs text-blue-700 font-medium"><Link href="/alerts">Alert inbox →</Link><Link href="/discover">Manage saved searches →</Link></div>
+      </section>
 
       {/* Telegram */}
       <div className="bg-white rounded-xl border border-gray-200 p-6 space-y-4">
@@ -87,13 +100,15 @@ export default function NotificationSettings({
         </h2>
         <div className="grid grid-cols-2 gap-3">
           {[
-            { value: "instant", label: "Instant", desc: "Every new match" },
-            { value: "daily", label: "Daily", desc: "8am every day" },
-            { value: "weekly", label: "Weekly", desc: "Monday mornings" },
+            { value: "instant", label: "Instant", desc: "New profile matches" },
+            { value: "daily", label: "Daily", desc: "8am UTC / 1:30pm IST" },
+            { value: "weekly", label: "Weekly", desc: "Monday 9am UTC / 2:30pm IST" },
             { value: "none", label: "None", desc: "Email disabled" },
           ].map((opt) => (
             <button
               key={opt.value}
+              type="button"
+              aria-pressed={digest === opt.value}
               onClick={() => setDigest(opt.value)}
               className={`p-3 rounded-xl border-2 text-left transition-colors ${
                 digest === opt.value
