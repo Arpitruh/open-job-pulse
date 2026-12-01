@@ -32,6 +32,13 @@ export async function reconcileListings() {
 export async function enqueueDueSources(now = new Date()) {
   const pending = await ingestionQueue.getJobs(["waiting", "active", "delayed", "prioritized"], 0, 999);
   const pendingIds = new Set(pending.map(job => job.data.scraperConfigId));
+  // Recover stale runs only when the queue no longer contains that source.
+  await db.scraperConfig.updateMany({
+    where: { lastRunStatus: "running", lastRunAt: { lt: new Date(now.getTime() - 2 * 3600000) }, id: { notIn: [...pendingIds] } },
+    data: { lastRunStatus: "failed", lastRunError: "Interrupted run recovered by scheduler", consecutiveFails: { increment: 1 } },
+  });
+  await db.$executeRaw`DELETE FROM api_rate_buckets WHERE "key" IN
+    (SELECT "key" FROM api_rate_buckets WHERE "expiresAt" < ${new Date(now.getTime() - 86400000)} LIMIT 1000)`;
   const sources = await db.scraperConfig.findMany({
     where: { enabled: true },
     orderBy: [{ lastRunAt: { sort: "asc", nulls: "first" } }, { id: "asc" }],

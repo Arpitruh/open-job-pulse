@@ -24,6 +24,7 @@ declare module "next-auth" {
 
 declare module "next-auth/jwt" {
   interface JWT {
+    sessionVersion?: number;
     id: string;
     role: string;
     identityLockedAt: string | null;

@@ -2,10 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { db } from "@ojp/db";
-import { ingestionQueue } from "@ojp/queue";
+import { queueScraper } from "@/lib/discovery-queue";
 import { z } from "zod";
 
-const Schema = z.object({ scraperId: z.string() });
+const Schema = z.object({ scraperId: z.string().min(1).max(100) });
 
 export async function POST(req: NextRequest) {
   const session = await getServerSession(authOptions);
@@ -28,16 +28,10 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Scraper not found" }, { status: 404 });
   }
 
-  await ingestionQueue.add(
-    "run-scraper",
-    {
-      scraperConfigId: scraper.id,
-      workspaceId: scraper.workspaceId,
-      adapterType: scraper.adapterType,
-      sourceUrl: scraper.sourceUrl,
-    },
-    { jobId: `manual-${scraper.id}-${Date.now()}` }
-  );
+  if (!scraper.enabled) return NextResponse.json({ error: "Scraper disabled" }, { status: 409 });
+  if (scraper.lastRunAt && Date.now() - scraper.lastRunAt.getTime() < 300000)
+    return NextResponse.json({ error: "Scraper cooldown active" }, { status: 429, headers: { "Retry-After": "300" } });
+  if (!(await queueScraper(scraper))) return NextResponse.json({ error: "Queue temporarily unavailable" }, { status: 503 });
 
   await db.adminAuditLog.create({
     data: {

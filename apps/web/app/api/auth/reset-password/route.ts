@@ -27,7 +27,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Invalid or expired reset link." }, { status: 400 });
     }
     const passwordHash = await hash(password);
-    const updated = await db.user.updateMany({ where: { id: user.id, passwordHash: user.passwordHash }, data: { passwordHash } });
+    const updated = await db.user.updateMany({ where: { id: user.id, passwordHash: user.passwordHash }, data: { passwordHash, sessionVersion: { increment: 1 } } });
     if (updated.count !== 1) return NextResponse.json({ error: "Reset link already used." }, { status: 400 });
     return NextResponse.json({ message: "Password updated. You can now sign in." });
   } catch {

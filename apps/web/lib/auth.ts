@@ -6,6 +6,7 @@ import { verify } from "argon2";
 import crypto from "crypto";
 import { cookies, headers } from "next/headers";
 import { getToken } from "next-auth/jwt";
+import { clientSubject, consumeLimit, sessionIsCurrent } from "./api-security";
 
 function emailHashOf(email: string): string {
   return crypto.createHash("sha256").update(email.trim().toLowerCase()).digest("hex");
@@ -27,8 +28,18 @@ export const authOptions: NextAuthOptions = {
       async authorize(credentials) {
         if (!credentials?.email || !credentials.password) return null;
 
+        const email = credentials.email.trim().toLowerCase();
+        if (email.length > 254 || credentials.password.length > 128) return null;
+        try {
+          const [ip, account] = await Promise.all([
+            consumeLimit("login-ip", clientSubject(await headers()), 30, 900),
+            consumeLimit("login-account", email, 10, 900),
+          ]);
+          if (!ip.allowed || !account.allowed) return null;
+        } catch { return null; }
+
         const user = await db.user.findUnique({
-          where: { email: credentials.email.toLowerCase() },
+          where: { email },
           include: { subscription: true },
         });
         if (!user?.passwordHash) return null;
@@ -47,6 +58,7 @@ export const authOptions: NextAuthOptions = {
         return {
           id: user.id,
           email: user.email,
+          sessionVersion: user.sessionVersion,
           role: user.role,
           identityLockedAt: user.identityLockedAt?.toISOString() ?? null,
         };
@@ -110,7 +122,11 @@ export const authOptions: NextAuthOptions = {
                   req: request as Parameters<typeof getToken>[0]["req"],
                   secret: process.env.NEXTAUTH_SECRET,
                 });
-                if (activeToken?.id === payload.userId) linkingUserId = payload.userId;
+                if (activeToken?.id === payload.userId) {
+                  const owner = await db.user.findUnique({ where: { id: payload.userId }, select: { sessionVersion: true, email: true } });
+                  if (owner && sessionIsCurrent(activeToken.sessionVersion, owner.sessionVersion) &&
+                      !(await db.blockedIdentity.findUnique({ where: { emailHash: emailHashOf(owner.email) } }))) linkingUserId = payload.userId;
+                }
               }
             } catch {
               // Invalid intent is never accepted as account-linking authorization.
@@ -220,9 +236,19 @@ export const authOptions: NextAuthOptions = {
       if (token.id) {
         const current = await db.user.findUnique({
           where: { id: token.id as string },
-          select: { email: true, role: true, identityLockedAt: true, linkedinId: true },
+          select: { email: true, role: true, identityLockedAt: true, linkedinId: true, sessionVersion: true },
         });
-        if (!current) { token.id = ""; return token; }
+        if (!current) { token.id = ""; token.role = "USER"; return token; }
+        if (user) {
+          const signedInVersion = (user as { sessionVersion?: number }).sessionVersion;
+          if (signedInVersion !== undefined && !sessionIsCurrent(signedInVersion, current.sessionVersion)) {
+            token.id = ""; token.role = "USER"; return token;
+          }
+          token.sessionVersion = current.sessionVersion;
+        }
+        else if (!sessionIsCurrent(token.sessionVersion, current.sessionVersion)) {
+          token.id = ""; token.role = "USER"; return token;
+        }
         // End existing sessions of banned users on their next request.
         const blocked = await db.blockedIdentity.findUnique({
           where: { emailHash: emailHashOf(current.email) },

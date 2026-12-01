@@ -3,10 +3,11 @@ import { z } from "zod";
 import { hash } from "argon2";
 import crypto from "crypto";
 import { db } from "@ojp/db";
+import { consumeLimit } from "@/lib/api-security";
 
 const RegisterSchema = z.object({
   fullName: z.string().min(2).max(100),
-  email: z.string().email().toLowerCase(),
+  email: z.string().trim().max(254).email().toLowerCase(),
   password: z.string().min(8).max(128),
 });
 
@@ -23,13 +24,17 @@ export async function POST(req: NextRequest) {
     body = RegisterSchema.parse(await req.json());
   } catch (err) {
     return NextResponse.json(
-      { error: "Invalid input", details: err },
+      { error: "Invalid input" },
       { status: 400 }
     );
   }
 
   const { fullName, email, password } = body;
   const emailHash = hashIdentifier(email);
+  try {
+    const limit = await consumeLimit("register-account", email, 5, 900);
+    if (!limit.allowed) return NextResponse.json({ error: "Too many requests" }, { status: 429, headers: { "Retry-After": String(limit.resetIn) } });
+  } catch { return NextResponse.json({ error: "Service temporarily unavailable" }, { status: 503 }); }
 
   // ── 2. Dedup check — email in BlockedIdentity ────────────────────────────
   const [blockedByEmail, existingUser] = await Promise.all([
@@ -66,7 +71,7 @@ export async function POST(req: NextRequest) {
         data: {
           email,
           passwordHash,
-          role: email === process.env.ADMIN_EMAIL ? "ADMIN" : "USER",
+          role: "USER",
         },
       });
 
@@ -119,7 +124,8 @@ export async function POST(req: NextRequest) {
       { status: 201 }
     );
   } catch (err: any) {
-    console.error("[Register] Error:", err);
+    if (err?.code === "P2002") return NextResponse.json({ error: "An account already exists with this identity." }, { status: 409 });
+    console.error("[Register] provisioning failed");
     return NextResponse.json(
       { error: "Registration failed. Please try again." },
       { status: 500 }

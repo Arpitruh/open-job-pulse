@@ -3,9 +3,10 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { db } from "@ojp/db";
 import { z } from "zod";
+import { grantCredits } from "@/lib/credit-ledger";
 
 const Schema = z.object({
-  userId: z.string(),
+  userId: z.string().min(1).max(100),
   amount: z.number().int().min(1).max(10000),
 });
 
@@ -31,36 +32,15 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "User not found" }, { status: 404 });
   }
 
-  const newBalance = profile.creditBalance + body.amount;
-
-  await db.$transaction([
-    db.userProfile.update({
-      where: { userId: body.userId },
-      data: {
-        creditBalance: newBalance,
-        creditsLifetime: { increment: body.amount },
-      },
-    }),
-    db.creditTransaction.create({
-      data: {
-        userId: body.userId,
-        type: "ADMIN_GRANT",
-        amount: body.amount,
-        balance: newBalance,
-        description: `Admin credit grant by ${session.user.email}`,
-        metadata: { adminId: session.user.id },
-      },
-    }),
-    db.adminAuditLog.create({
-      data: {
-        adminId: session.user.id,
-        action: "grant_credits",
-        targetType: "user",
-        targetId: body.userId,
-        metadata: { amount: body.amount, newBalance },
-      },
-    }),
-  ]);
+  const newBalance = await db.$transaction(async tx => {
+    const grant = await grantCredits(tx, { userId: body.userId, amount: body.amount, type: "ADMIN_GRANT",
+      description: "Admin credit grant", metadata: { adminId: session.user.id } });
+    await tx.adminAuditLog.create({ data: {
+      adminId: session.user.id, action: "grant_credits", targetType: "user", targetId: body.userId,
+      metadata: { amount: body.amount, newBalance: grant.balance },
+    } });
+    return grant.balance;
+  });
 
   return NextResponse.json({ success: true, newBalance });
 }

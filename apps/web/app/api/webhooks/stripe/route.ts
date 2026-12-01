@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { stripe } from "@/lib/stripe";
+import { stripe, STRIPE_PACKS, type PackKey } from "@/lib/stripe";
 import { db } from "@ojp/db";
 import Stripe from "stripe";
+import { grantCredits } from "@/lib/credit-ledger";
 
 // App Router request.text() reads the raw webhook payload for signature verification.
 
@@ -93,7 +94,7 @@ export async function POST(req: NextRequest) {
             select: { userId: true },
           });
           if (sub) {
-            await grantPlanCredits(sub.userId, plan.creditsPerCycle, plan.name);
+            await db.$transaction(tx => grantCredits(tx, { userId: sub.userId, amount: plan.creditsPerCycle, type: "PLAN_GRANT", description: plan.name + " plan credit grant", idempotencyKey: "stripe:checkout:" + session.id }));
           }
         }
         break;
@@ -200,12 +201,21 @@ export async function POST(req: NextRequest) {
   const packId = paymentIntent.metadata["packId"] ?? "unknown";
 
   if (userId && credits) {
-    await grantTopupCredits(
-      userId,
-      parseInt(credits),
-      paymentIntent.id,
-      packId
-    );
+    if (!Object.prototype.hasOwnProperty.call(STRIPE_PACKS, packId) || !/^\d+$/.test(credits)) throw new Error("Invalid credit pack metadata");
+    const priceId = STRIPE_PACKS[packId as PackKey];
+    if (!priceId) throw new Error("Credit pack not configured");
+    const [pack, sub] = await Promise.all([
+      db.creditPack.findUnique({ where: { stripePriceId: priceId } }),
+      db.subscription.findUnique({ where: { userId }, select: { stripeCustomerId: true } }),
+    ]);
+    if (!pack || !sub || sub.stripeCustomerId !== paymentIntent.customer || pack.credits !== Number(credits) ||
+        paymentIntent.amount_received !== pack.amountCents || paymentIntent.currency !== pack.currency.toLowerCase())
+      throw new Error("Credit payment mismatch");
+    await db.$transaction(tx => grantCredits(tx, {
+      userId, amount: pack.credits, type: "TOPUP_PURCHASE", description: "Credit top-up purchase",
+      idempotencyKey: "stripe:payment:" + paymentIntent.id, legacyPaymentId: paymentIntent.id,
+      metadata: { stripePaymentId: paymentIntent.id, packId },
+    }));
   }
   break;
 }
@@ -216,75 +226,12 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ received: true });
   } catch (err: any) {
-    console.error("[Stripe Webhook] Handler error:", err.message);
-    // Always return 200 to Stripe — log the error separately
-    return NextResponse.json({ received: true, error: err.message });
+    console.error("[Stripe Webhook] Handler failed:", event.type);
+    return NextResponse.json({ error: "Webhook processing failed" }, { status: 500 });
   }
 }
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
-
-async function grantPlanCredits(
-  userId: string,
-  amount: number,
-  planName: string
-) {
-  const profile = await db.userProfile.findUnique({
-    where: { userId },
-    select: { creditBalance: true },
-  });
-  if (!profile) return;
-
-  const newBalance = profile.creditBalance + amount;
-
-  await db.$transaction([
-    db.userProfile.update({
-      where: { userId },
-      data: { creditBalance: newBalance, creditsLifetime: { increment: amount } },
-    }),
-    db.creditTransaction.create({
-      data: {
-        userId,
-        type: "PLAN_GRANT",
-        amount,
-        balance: newBalance,
-        description: `${planName} plan credit grant`,
-      },
-    }),
-  ]);
-}
-
-async function grantTopupCredits(
-  userId: string,
-  amount: number,
-  stripePaymentId: string,
-  packId: string
-) {
-  const profile = await db.userProfile.findUnique({
-    where: { userId },
-    select: { creditBalance: true },
-  });
-  if (!profile) return;
-
-  const newBalance = profile.creditBalance + amount;
-
-  await db.$transaction([
-    db.userProfile.update({
-      where: { userId },
-      data: { creditBalance: newBalance, creditsLifetime: { increment: amount } },
-    }),
-    db.creditTransaction.create({
-      data: {
-        userId,
-        type: "TOPUP_PURCHASE",
-        amount,
-        balance: newBalance,
-        description: `Credit top-up purchase`,
-        metadata: { stripePaymentId, packId },
-      },
-    }),
-  ]);
-}
 
 async function sendTrialEndingEmail(email: string) {
   try {

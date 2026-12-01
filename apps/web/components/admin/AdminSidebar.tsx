@@ -13,6 +13,7 @@ import {
   LogOut,
   ArrowLeft,
   Shield,
+  Activity,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -20,6 +21,7 @@ const navItems = [
   { href: "/admin", label: "Overview", icon: LayoutDashboard },
   { href: "/admin/users", label: "Users", icon: Users },
   { href: "/admin/revenue", label: "Revenue", icon: BarChart3 },
+  { href: "/admin/system", label: "System health", icon: Activity },
   { href: "/admin/scrapers", label: "Scrapers", icon: Radio },
   { href: "/admin/listings", label: "Listings", icon: FileText },
   { href: "/admin/credits", label: "Credits", icon: Zap },

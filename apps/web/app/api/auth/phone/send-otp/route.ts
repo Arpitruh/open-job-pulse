@@ -37,15 +37,19 @@ export async function POST(req: NextRequest) {
 
   const phone = normalizePhone(body.phone);
   const channel = body.channel as OtpChannel;
+  if (!/^\+[1-9]\d{7,14}$/.test(phone)) return NextResponse.json({ error: "Invalid phone number" }, { status: 400 });
+  const owner = await db.user.findUnique({ where: { id: session.user.id }, select: { phoneVerified: true } });
+  if (!owner || owner.phoneVerified) return NextResponse.json({ error: "Phone verification is already complete" }, { status: 409 });
 
   // ── Rate limit check ──────────────────────────────────────────────────────
-  const rateLimit = await checkOtpRateLimit(phone);
+  const rateLimit = await checkOtpRateLimit(phone).catch(() => null);
+  if (!rateLimit) return NextResponse.json({ error: "Verification temporarily unavailable" }, { status: 503 });
   if (!rateLimit.allowed) {
     return NextResponse.json(
       {
         error: `Too many attempts. Try again in ${Math.ceil(rateLimit.resetIn / 60)} minutes.`,
       },
-      { status: 429 }
+      { status: 429, headers: { "Retry-After": String(rateLimit.resetIn) } }
     );
   }
 

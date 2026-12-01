@@ -4,10 +4,12 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { db } from "@ojp/db";
 import { verifyOtp, normalizePhone } from "@/lib/twilio";
+import { consumeLimit } from "@/lib/api-security";
+import { createHash } from "node:crypto";
 
 const Schema = z.object({
   phone: z.string().min(7).max(20),
-  code: z.string().length(6),
+  code: z.string().regex(/^\d{6}$/),
 });
 
 export async function POST(req: NextRequest) {
@@ -29,6 +31,19 @@ export async function POST(req: NextRequest) {
 
   const phone = normalizePhone(body.phone);
 
+  if (!/^\+[1-9]\d{7,14}$/.test(phone)) return NextResponse.json({ error: "Invalid phone number" }, { status: 400 });
+  const phoneHash = createHash("sha256").update(phone).digest("hex");
+  const [owner, existing, blocked] = await Promise.all([
+    db.user.findUnique({ where: { id: userId } }),
+    db.user.findUnique({ where: { phoneNumber: phone } }),
+    db.blockedIdentity.findUnique({ where: { phoneHash } }),
+  ]);
+  if (!owner || owner.phoneVerified || (existing && existing.id !== userId) || blocked)
+    return NextResponse.json({ error: "This phone cannot be verified" }, { status: 409 });
+  const limit = await consumeLimit("otp-phone-verify", phone, 8, 900).catch(() => null);
+  if (!limit) return NextResponse.json({ error: "Verification temporarily unavailable" }, { status: 503 });
+  if (!limit.allowed) return NextResponse.json({ error: "Too many attempts" }, { status: 429, headers: { "Retry-After": String(limit.resetIn) } });
+
   // ── Verify OTP ────────────────────────────────────────────────────────────
   const result = await verifyOtp(phone, body.code);
   if (!result.valid) {
@@ -38,28 +53,18 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // ── Save phone + check identity lock ─────────────────────────────────────
-  const user = await db.user.update({
-    where: { id: userId },
-    data: {
-      phoneNumber: phone,
-      phoneVerified: true,
-    },
-    select: {
-      linkedinId: true,
-      phoneVerified: true,
-      identityLockedAt: true,
-    },
-  });
-
-  // ── Complete identity lock if LinkedIn also connected ────────────────────
-  let identityLocked = false;
-  if (user.linkedinId && user.phoneVerified && !user.identityLockedAt) {
-    await db.user.update({
-      where: { id: userId },
-      data: { identityLockedAt: new Date() },
+  let identityLocked: boolean;
+  try {
+    identityLocked = await db.$transaction(async (tx) => {
+      if (await tx.blockedIdentity.findUnique({ where: { phoneHash } })) throw new Error("Phone unavailable");
+      const changed = await tx.user.updateMany({ where: { id: userId, phoneVerified: false }, data: { phoneNumber: phone, phoneVerified: true } });
+      if (changed.count !== 1) throw new Error("Phone unavailable");
+      await tx.user.updateMany({ where: { id: userId, linkedinId: { not: null }, identityLockedAt: null }, data: { identityLockedAt: new Date() } });
+      const user = await tx.user.findUniqueOrThrow({ where: { id: userId }, select: { identityLockedAt: true } });
+      return !!user.identityLockedAt;
     });
-    identityLocked = true;
+  } catch {
+    return NextResponse.json({ error: "This phone cannot be verified" }, { status: 409 });
   }
 
   return NextResponse.json({

@@ -1,5 +1,6 @@
 import { getToken } from "next-auth/jwt";
 import { NextRequest, NextResponse } from "next/server";
+import { apiPolicy, clientSubject, consumeLimit, envelopeError } from "@/lib/api-security";
 
 export async function proxy(req: NextRequest) {
   const raw = await getToken({ req, secret: process.env.NEXTAUTH_SECRET });
@@ -7,6 +8,21 @@ export async function proxy(req: NextRequest) {
   // otherwise /login and /dashboard would redirect to each other forever.
   const token = raw?.id ? raw : null;
   const { pathname } = req.nextUrl;
+
+  if (pathname.startsWith("/api/")) {
+    const invalid = envelopeError(req.method, pathname, req.nextUrl.origin, req.headers);
+    if (invalid) return NextResponse.json({ error: invalid === 403 ? "Request origin rejected" : "Request too large" }, { status: invalid });
+    const policy = apiPolicy(pathname, req.method);
+    if (policy && (policy.public || token?.id)) {
+      try {
+        const result = await consumeLimit(policy.scope, policy.public ? clientSubject(req.headers) : String(token!.id), policy.limit, policy.seconds);
+        if (!result.allowed) return NextResponse.json({ error: "Too many requests" }, { status: 429, headers: { "Retry-After": String(result.resetIn) } });
+      } catch {
+        return NextResponse.json({ error: "Service temporarily unavailable" }, { status: 503 });
+      }
+    }
+    return NextResponse.next();
+  }
 
   // ── Admin route guard ─────────────────────────────────────────
   if (pathname.startsWith("/admin")) {
@@ -23,7 +39,9 @@ export async function proxy(req: NextRequest) {
     pathname.startsWith("/discover") ||
     pathname.startsWith("/skills-gap") ||
     pathname.startsWith("/settings") ||
-    pathname.startsWith("/analytics")
+    pathname.startsWith("/analytics") ||
+    pathname.startsWith("/alerts") ||
+    pathname.startsWith("/planner")
   ) {
     if (!token) {
       return NextResponse.redirect(new URL("/login", req.url));
@@ -31,18 +49,16 @@ export async function proxy(req: NextRequest) {
     return NextResponse.next();
   }
 
-  // ── Auth routes — redirect if already logged in ───────────────
-  if (pathname.startsWith("/login") || pathname.startsWith("/register")) {
-    if (token) {
-      return NextResponse.redirect(new URL("/dashboard", req.url));
-    }
-  }
+  // Auth pages must remain accessible when an old JWT has been revoked.
 
   return NextResponse.next();
 }
 
 export const config = {
   matcher: [
+    "/api/:path*",
+    "/alerts/:path*",
+    "/planner/:path*",
     "/dashboard/:path*",
     "/kanban/:path*",
     "/discover/:path*",

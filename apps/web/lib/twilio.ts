@@ -1,14 +1,10 @@
 import twilio from "twilio";
-import { Redis } from "ioredis";
+import { consumeLimit } from "./api-security";
 
 const client = twilio(
   process.env.TWILIO_ACCOUNT_SID!,
   process.env.TWILIO_AUTH_TOKEN!
 );
-
-const redis = new Redis(process.env.REDIS_URL!, {
-  maxRetriesPerRequest: 3,
-});
 
 const SERVICE_SID = process.env.TWILIO_VERIFY_SERVICE_SID!;
 const MAX_ATTEMPTS = 3;
@@ -21,24 +17,7 @@ export async function checkOtpRateLimit(phone: string): Promise<{
   attemptsLeft: number;
   resetIn: number;
 }> {
-  const key = `otp:rate:${phone}`;
-  const attempts = await redis.incr(key);
-
-  if (attempts === 1) {
-    await redis.expire(key, WINDOW_SECONDS);
-  }
-
-  const ttl = await redis.ttl(key);
-
-  if (attempts > MAX_ATTEMPTS) {
-    return { allowed: false, attemptsLeft: 0, resetIn: ttl };
-  }
-
-  return {
-    allowed: true,
-    attemptsLeft: MAX_ATTEMPTS - attempts,
-    resetIn: ttl,
-  };
+  return consumeLimit("otp-phone-send", phone, MAX_ATTEMPTS, WINDOW_SECONDS);
 }
 
 // ── Send OTP ─────────────────────────────────────────────────────────────────
@@ -55,8 +34,8 @@ export async function sendOtp(
       .verifications.create({ to: phone, channel });
     return { success: true };
   } catch (err: any) {
-    console.error("[Twilio] sendOtp error:", err.message);
-    return { success: false, error: err.message };
+    console.error("[Twilio] sendOtp failed");
+    return { success: false, error: "Verification provider unavailable" };
   }
 }
 
@@ -72,8 +51,8 @@ export async function verifyOtp(
       .verificationChecks.create({ to: phone, code });
     return { valid: check.status === "approved" };
   } catch (err: any) {
-    console.error("[Twilio] verifyOtp error:", err.message);
-    return { valid: false, error: err.message };
+    console.error("[Twilio] verifyOtp failed");
+    return { valid: false, error: "Verification provider unavailable" };
   }
 }
 
