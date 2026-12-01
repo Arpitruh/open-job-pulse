@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "npm run db:generate --workspace=@ojp/db && next build",
+    "build": "npm run db:generate --workspace=@ojp/db && node ../../scripts/qa-discovery-preview.cjs && next build",
     "start": "next start",
     "lint": "next lint",
     "type-check": "tsc --noEmit"

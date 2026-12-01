@@ -26,3 +26,6 @@ Admin > Scraper Health distinguishes live worker, active scheduled batch and idl
 - Configure a small number of permitted public ATS/RSS sources (no restricted job portal scraping).
 - Verify first job count and deduplication; verify user-specific matching; check backlog, source failure and embedding status.
 - Confirm app login and private import isolation before production promotion.
+
+## Explicit one-time QA preview smoke
+If GitHub Actions has not started, the named Phase 3 preview may opt into a bounded public-source integration check during its build. Only branch-scoped `OJP_QA_DISCOVERY_SMOKE=1`, `OJP_QA_DB_HOST`, the exact preview branch, and the isolated QA queue prefix enable it. It stores real listings in the QA DB and checks repeat ingestion, pending matching jobs and a single listing vector. It does not create users or send notifications. Normal builds remain side-effect free; the flag is disabled again after the check. A failed smoke is logged distinctly from a successful UI build.
