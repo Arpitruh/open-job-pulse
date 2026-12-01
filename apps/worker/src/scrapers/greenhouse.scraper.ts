@@ -1,78 +1,93 @@
 import { BaseScraper, type RawJobListing, type ScraperConfig } from "./base.scraper";
+import { htmlToText, titleCase, toValidDate } from "./text.utils";
 
 interface GreenhouseJob {
   id: number;
   title: string;
-  location: { name: string };
-  content: string;
+  location?: { name?: string };
+  offices?: Array<{ name?: string; location?: string | null }>;
+  content?: string;
   absolute_url: string;
-  updated_at: string;
-  metadata: Array<{ name: string; value: any }>;
+  updated_at?: string;
+  first_published?: string;
+  metadata?: Array<{ name: string; value: unknown }> | null;
 }
 
 interface GreenhouseResponse {
   jobs: GreenhouseJob[];
 }
 
+interface GreenhouseBoard {
+  name?: string;
+}
+
 export class GreenhouseScraper extends BaseScraper {
+  private companyName = "";
+
   constructor(config: ScraperConfig) {
     super(config, "Greenhouse");
   }
 
   async fetch(): Promise<RawJobListing[]> {
-    // Greenhouse public API endpoint format:
-    // https://boards-api.greenhouse.io/v1/boards/{company}/jobs?content=true
+    // Greenhouse public Job Board API:
+    // https://boards-api.greenhouse.io/v1/boards/{board}/jobs?content=true
     const boardToken = this.extractBoardToken(this.config.sourceUrl);
-    const apiUrl = `https://boards-api.greenhouse.io/v1/boards/${boardToken}/jobs?content=true`;
+    const base = `https://boards-api.greenhouse.io/v1/boards/${encodeURIComponent(boardToken)}`;
 
-    const res = await this.withRetry(() =>
-      this.http.get<GreenhouseResponse>(apiUrl)
-    );
+    // The board endpoint gives the real company name ("Stripe", not "stripe").
+    try {
+      const board = await this.request<GreenhouseBoard>({ url: base });
+      this.companyName = board.data?.name?.trim() || titleCase(boardToken);
+    } catch {
+      this.companyName = titleCase(boardToken);
+    }
 
-    return res.data.jobs.map((job) => this.normalize(job));
+    const res = await this.request<GreenhouseResponse>({ url: `${base}/jobs?content=true` });
+    return (res.data?.jobs ?? []).map((job) => this.normalize(job));
   }
 
   normalize(job: GreenhouseJob): RawJobListing {
-    const locationText = job.location?.name ?? "";
-    const workMode = this.detectWorkMode(
-      `${locationText} ${job.content}`
-    );
-    const salary = this.parseSalary(job.content ?? "");
+    const locationText =
+      job.location?.name?.trim() ||
+      (job.offices ?? []).map((o) => o.location || o.name).filter(Boolean).join("; ");
 
-    // Strip HTML from description
-    const description = job.content
-      ?.replace(/<[^>]+>/g, " ")
-      .replace(/\s+/g, " ")
-      .trim() ?? "";
+    // Greenhouse returns entity-escaped HTML; htmlToText decodes it properly.
+    const description = htmlToText(job.content);
+    const workplaceHint = (job.metadata ?? [])
+      .filter((m) => /workplace|remote|location type|work type/i.test(m.name))
+      .map((m) => String(m.value ?? ""))
+      .join(" ");
+    const salary = this.parseSalary(description);
 
     return {
       externalId: `greenhouse-${job.id}`,
-      companyName: this.extractCompanyFromUrl(this.config.sourceUrl),
+      companyName: this.companyName || titleCase(this.extractBoardToken(this.config.sourceUrl)),
       jobTitle: job.title,
       locationRaw: locationText,
-      workMode,
+      workMode: this.detectWorkMode(locationText, description, workplaceHint),
       baseSalaryMin: salary.min,
       baseSalaryMax: salary.max,
       currency: salary.currency,
       applyUrl: job.absolute_url,
       descriptionRaw: description,
-      postedAt: job.updated_at ? new Date(job.updated_at) : undefined,
+      // first_published is the real posting date; updated_at changes on every edit.
+      postedAt: toValidDate(job.first_published) ?? toValidDate(job.updated_at),
     };
   }
 
   private extractBoardToken(url: string): string {
-    // Handle both:
-    // https://boards.greenhouse.io/company
-    // https://boards-api.greenhouse.io/v1/boards/company/jobs
-    const match = url.match(/greenhouse\.io\/(?:v1\/boards\/)?([^\/\?]+)/);
-    return match?.[1] ?? url;
-  }
-
-  private extractCompanyFromUrl(url: string): string {
-    const token = this.extractBoardToken(url);
-    return token
-      .split("-")
-      .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-      .join(" ");
+    // Handles:
+    //   https://boards.greenhouse.io/company
+    //   https://job-boards.greenhouse.io/company
+    //   https://boards.greenhouse.io/embed/job_board?for=company
+    //   https://boards-api.greenhouse.io/v1/boards/company/jobs
+    try {
+      const forParam = new URL(url).searchParams.get("for");
+      if (forParam) return forParam;
+    } catch {
+      // not a URL — fall through and treat the input as a bare token
+    }
+    const match = url.match(/greenhouse\.io\/(?:v1\/boards\/)?([^/?#]+)/);
+    return match?.[1] ?? url.trim();
   }
 }
