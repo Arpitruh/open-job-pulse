@@ -17,6 +17,8 @@ export default async function ProfilePage() {
       targetTitles: true,
       excludedTerms: true,
       minimumSalary: true,
+      minimumSalaryCurrency: true,
+      preferredLocations: true,
       preferredMode: true,
       rawResumeText: true,
     },

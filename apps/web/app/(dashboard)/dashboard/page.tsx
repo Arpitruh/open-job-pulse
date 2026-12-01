@@ -4,7 +4,7 @@ import { db } from "@ojp/db";
 import { redirect } from "next/navigation";
 import { Briefcase, Send, Users, Trophy, Zap, ArrowRight, Clock, AlertTriangle } from "lucide-react";
 import Link from "next/link";
-import { Badge } from "@/components/ui/badge";
+import { fitLabel } from "@ojp/queue/src/job-fit";
 import { formatDistanceToNow } from "date-fns";
 
 export default async function DashboardPage() {
@@ -19,7 +19,7 @@ export default async function DashboardPage() {
       include: { jobListing: { select: { companyName: true, jobTitle: true, workMode: true, baseSalaryMin: true, baseSalaryMax: true, currency: true, sourcePortal: true } } },
     }),
     db.subscription.findUnique({ where: { userId }, include: { plan: true } }),
-    db.userProfile.findUnique({ where: { userId }, select: { creditBalance: true, parsedSkills: true, aiApiKey: true } }),
+    db.userProfile.findUnique({ where: { userId }, select: { creditBalance: true, parsedSkills: true, targetTitles: true, aiApiKey: true } }),
   ]);
 
   const statusMap = Object.fromEntries(stats.map((s) => [s.status, s._count.status]));
@@ -72,6 +72,10 @@ export default async function DashboardPage() {
         </div>
       </div>
 
+      <section className="rounded-xl border border-blue-100 bg-blue-50 p-5 flex flex-wrap items-center justify-between gap-3">
+        <div><p className="font-semibold text-blue-900">Recommended for you</p><p className="text-sm text-blue-800 mt-1">{profile?.parsedSkills.length || profile?.targetTitles.length ? "Explore opportunities ranked by your saved titles, skills and preferences — no background worker needed." : "Add your target titles and skills to discover personalized opportunities."}</p></div>
+        <div className="flex flex-wrap gap-2"><Link href="/settings/profile" className="rounded-lg bg-white border border-blue-200 px-3 py-2 text-sm font-medium text-blue-700">Edit profile</Link><Link href="/discover?sort=fit&tracker=untracked" className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-3 py-2 text-sm font-semibold text-white">View recommendations <ArrowRight size={15} /></Link></div>
+      </section>
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 bg-white rounded-xl border border-gray-200">
           <div className="px-5 py-4 border-b border-gray-100 flex items-center justify-between">
@@ -96,7 +100,7 @@ export default async function DashboardPage() {
                     </div>
                     <div className="flex-shrink-0 text-right">
                       <div className="text-xs font-bold px-2 py-1 rounded-full bg-blue-100 text-blue-700">
-                        {(match.scoreBreakdown as { unscored?: boolean } | null)?.unscored ? "Not yet scored" : `${Math.round(match.similarityScore * 100)}% match`}
+                        {fitLabel(match.similarityScore, match.scoreBreakdown)}
                       </div>
                       <p className="text-xs text-gray-400 mt-1">{formatDistanceToNow(match.createdAt, { addSuffix: true })}</p>
                     </div>

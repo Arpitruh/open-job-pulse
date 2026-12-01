@@ -3,6 +3,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { db } from "@ojp/db";
 import { queueProfileRematch } from "@/lib/discovery-queue";
+import { containsSkill } from "@ojp/queue/src/job-fit";
 
 // Tech skill keywords for extraction
 const TECH_SKILLS = [
@@ -17,8 +18,7 @@ const TECH_SKILLS = [
 ];
 
 function extractSkills(text: string): string[] {
-  const lower = text.toLowerCase();
-  return TECH_SKILLS.filter((skill) => lower.includes(skill.toLowerCase()));
+  return TECH_SKILLS.filter(skill => containsSkill(text, skill));
 }
 
 export async function POST(req: NextRequest) {
@@ -80,12 +80,14 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const parsedSkills = extractSkills(rawText);
+  if (!rawText.trim()) return NextResponse.json({ error: "No readable resume text found. Try a text-based PDF or another format." }, { status: 400 });
+  const parsedSkills = extractSkills(rawText.slice(0, 50000));
 
   const profile = await db.$transaction(async tx => {
-    const saved = await tx.userProfile.update({
+    const saved = await tx.userProfile.upsert({
       where: { userId: session.user.id },
-      data: {
+      create: { userId: session.user.id, fullName: session.user.name || session.user.email.split("@")[0] || "Profile", rawResumeText: rawText.slice(0, 50000), parsedSkills },
+      update: {
         rawResumeText: rawText.slice(0, 50_000),
         parsedSkills,
       },

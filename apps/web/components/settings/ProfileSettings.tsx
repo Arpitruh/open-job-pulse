@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { toast } from "sonner";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { SALARY_CURRENCIES } from "@ojp/queue/src/job-fit";
 import { Loader2, Plus, X, Upload } from "lucide-react";
 
 interface Profile {
@@ -12,6 +14,8 @@ interface Profile {
   targetTitles: string[];
   excludedTerms: string[];
   minimumSalary: number | null;
+  minimumSalaryCurrency: string;
+  preferredLocations: string[];
   preferredMode: string;
   rawResumeText: string | null;
 }
@@ -31,6 +35,7 @@ export default function ProfileSettings({ userId, email, profile }: Props) {
     fullName: profile?.fullName ?? "",
     headline: profile?.headline ?? "",
     minimumSalary: profile?.minimumSalary?.toString() ?? "",
+    minimumSalaryCurrency: profile?.minimumSalaryCurrency ?? "USD",
     preferredMode: profile?.preferredMode ?? "REMOTE",
   });
 
@@ -41,6 +46,8 @@ export default function ProfileSettings({ userId, email, profile }: Props) {
   const [excludedTerms, setExcludedTerms] = useState<string[]>(
     profile?.excludedTerms ?? []
   );
+  const [preferredLocations, setPreferredLocations] = useState<string[]>(profile?.preferredLocations ?? []);
+  const [newLocation, setNewLocation] = useState("");
   const [newSkill, setNewSkill] = useState("");
   const [newTitle, setNewTitle] = useState("");
   const [newExcluded, setNewExcluded] = useState("");
@@ -52,7 +59,8 @@ export default function ProfileSettings({ userId, email, profile }: Props) {
     setValue: (v: string) => void
   ) {
     const trimmed = value.trim();
-    if (!trimmed || list.includes(trimmed)) return;
+    if (!trimmed || trimmed.length > 100 || list.some(item => item.toLowerCase() === trimmed.toLowerCase())) return;
+    if (list.length >= (setList === setPreferredLocations ? 20 : 100)) { toast.error("Preference limit reached"); return; }
     setList([...list, trimmed]);
     setValue("");
   }
@@ -98,6 +106,7 @@ export default function ProfileSettings({ userId, email, profile }: Props) {
   }
 
   async function handleSave() {
+    if (!form.fullName.trim() || (form.minimumSalary && (!Number.isSafeInteger(Number(form.minimumSalary)) || Number(form.minimumSalary) < 0 || Number(form.minimumSalary) > 2147483647))) { toast.error("Check name and annual salary amount"); return; }
     setSaving(true);
     try {
       const res = await fetch("/api/profile", {
@@ -106,8 +115,9 @@ export default function ProfileSettings({ userId, email, profile }: Props) {
         body: JSON.stringify({
           ...form,
           minimumSalary: form.minimumSalary
-            ? parseInt(form.minimumSalary)
+            ? Number(form.minimumSalary)
             : null,
+          preferredLocations,
           parsedSkills: skills,
           targetTitles,
           excludedTerms,
@@ -118,7 +128,7 @@ export default function ProfileSettings({ userId, email, profile }: Props) {
         toast.error(data.error ?? "Save failed");
         return;
       }
-      toast.success("Profile saved");
+      toast.success(data.matchingQueued ? "Profile saved; matching queued" : "Profile saved; recommendations are updated now. Background rematching is pending.");
       router.refresh();
     } catch {
       toast.error("Save failed");
@@ -198,20 +208,27 @@ export default function ProfileSettings({ userId, email, profile }: Props) {
       <div className="bg-white rounded-xl border border-gray-200 p-6 space-y-4">
         <h2 className="font-semibold text-gray-900 text-sm">Job Preferences</h2>
 
-        <div className="grid grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">
-              Minimum Salary (USD/year)
+              Minimum annual salary ({form.minimumSalaryCurrency})
             </label>
             <input
               type="number"
-              placeholder="e.g. 150000"
+              min="0" max="2147483647" step="1"
+              placeholder={form.minimumSalaryCurrency === "INR" ? "e.g. 1200000 (12 LPA)" : "e.g. 100000"}
               value={form.minimumSalary}
               onChange={(e) =>
                 setForm({ ...form, minimumSalary: e.target.value })
               }
               className="w-full border border-gray-200 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">Salary currency</label>
+            <select aria-label="Salary currency" value={form.minimumSalaryCurrency} onChange={e => setForm({ ...form, minimumSalaryCurrency: e.target.value, minimumSalary: "" })} className="w-full border border-gray-200 rounded-lg px-3 py-2.5 text-sm bg-white">
+              {SALARY_CURRENCIES.map(currency => <option key={currency} value={currency}>{currency}</option>)}
+            </select>
           </div>
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">
@@ -229,6 +246,16 @@ export default function ProfileSettings({ userId, email, profile }: Props) {
               <option value="ON_SITE">On-site</option>
             </select>
           </div>
+        </div>
+        <p className="text-xs text-gray-500">Remote preference excludes on-site jobs from recommendations. Salary is compared only when the listing discloses annual pay in your selected currency. Changing currency clears the entered amount to prevent accidental conversion.</p>
+        <div className="space-y-2">
+          <label className="block text-sm font-medium text-gray-700" htmlFor="preferred-location">Preferred locations (optional)</label>
+          <div className="flex gap-2">
+            <input id="preferred-location" value={newLocation} maxLength={100} placeholder="e.g. Noida, Bengaluru, India" onChange={e => setNewLocation(e.target.value)} onKeyDown={e => { if (e.key === "Enter") addToList(preferredLocations, setPreferredLocations, newLocation, setNewLocation); }} className="min-w-0 flex-1 border border-gray-200 rounded-lg px-3 py-2 text-sm" />
+            <button type="button" aria-label="Add preferred location" onClick={() => addToList(preferredLocations, setPreferredLocations, newLocation, setNewLocation)} className="px-3 py-2 bg-blue-600 text-white rounded-lg"><Plus size={16} /></button>
+          </div>
+          <div className="flex flex-wrap gap-2">{preferredLocations.map(location => <span key={location} className="inline-flex items-center gap-1.5 rounded-full bg-blue-50 text-blue-700 px-3 py-1 text-sm">{location}<button type="button" aria-label={`Remove ${location}`} onClick={() => removeFromList(preferredLocations, setPreferredLocations, location)}><X size={13} /></button></span>)}</div>
+          <p className="text-xs text-gray-500">Locations improve ranking only. A remote job does not necessarily accept applicants from your country.</p>
         </div>
       </div>
 
@@ -389,6 +416,7 @@ export default function ProfileSettings({ userId, email, profile }: Props) {
         </div>
       </div>
 
+      <p className="text-sm text-gray-600">Add target titles or relevant skills to personalize ranking. <Link href="/discover?sort=fit&tracker=untracked" className="text-blue-700 font-semibold">View recommendations →</Link></p>
       {/* Save */}
       <button
         onClick={handleSave}

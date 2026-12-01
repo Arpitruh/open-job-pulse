@@ -6,6 +6,8 @@ import { z } from "zod";
 import { createHash } from "node:crypto";
 import { safePublicUrl } from "@ojp/queue/src/source-policy";
 import { companyKey, EMPLOYMENT_TYPES, inferExperienceLevel } from "@ojp/queue/src/job-metadata";
+import { prepareFitProfile, scoreJobFit } from "@ojp/queue/src/job-fit";
+import { fitProfileSelection } from "@/lib/recommendations";
 import { filterSchema, visibleListing } from "@/lib/discovery-filters";
 
 const str = (max: number) => z.string().trim().min(1).max(max);
@@ -84,11 +86,21 @@ export async function POST(req: NextRequest) {
             id = listing.id;
           }
         }
-        // Saving a job never resets an existing application or invents a compatibility score.
+        // Preserve any existing application. Score a new save from the current
+        // profile immediately; browsing alone never creates tracking records.
+        const [profile, job] = await Promise.all([
+          tx.userProfile.findUnique({ where: { userId }, select: fitProfileSelection }),
+          tx.jobListing.findFirst({ where: { ...visibleListing(userId), id }, select: {
+            jobTitle: true, descriptionRaw: true, locationRaw: true, workMode: true,
+            currency: true, baseSalaryMin: true, baseSalaryMax: true,
+          } }),
+        ]);
+        if (!job) return null;
+        const fit = profile ? scoreJobFit(prepareFitProfile(profile), job) : null;
         await tx.jobMatch.upsert({
           where: { userId_jobListingId: { userId, jobListingId: id } }, update: {},
-          create: { userId, jobListingId: id, workspaceId: membership.workspaceId, similarityScore: 0,
-            scoreBreakdown: { unscored: true, matched: [], penalised: [] } },
+          create: { userId, jobListingId: id, workspaceId: membership.workspaceId, similarityScore: fit?.score ?? 0,
+            scoreBreakdown: fit?.breakdown ?? { unscored: true, matched: [], penalised: [] } },
         });
         return id;
       });

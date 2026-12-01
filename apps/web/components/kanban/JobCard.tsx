@@ -1,5 +1,6 @@
 "use client";
 
+import { fitLabel } from "@ojp/queue/src/job-fit";
 import { salaryLabel } from "@ojp/queue/src/job-metadata";
 
 import { Draggable } from "@hello-pangea/dnd";
@@ -84,7 +85,7 @@ export default function JobCard({ match, index, onClick, isLoading }: Props) {
 
           {/* Score badge */}
           <div className="mb-2">
-            {match.scoreBreakdown?.unscored ? <span className="text-xs text-gray-500">Saved · Not yet scored</span> : <ScoreBadge score={match.similarityScore} />}
+            {match.scoreBreakdown?.unscored || match.scoreBreakdown?.blocked || match.scoreBreakdown?.version === 2 ? <span className="text-xs text-gray-600 font-medium">{fitLabel(match.similarityScore, match.scoreBreakdown)}</span> : <ScoreBadge score={match.similarityScore} />}
           </div>
 
           {/* Tags */}

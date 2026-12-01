@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import Link from "next/link";
 import { authOptions } from "@/lib/auth";
 import { db } from "@ojp/db";
+import { fitLabel } from "@ojp/queue/src/job-fit";
 
 const stages = [
   { key: "DISCOVERED", label: "Discovered" },
@@ -32,7 +33,7 @@ export default async function AnalyticsPage() {
     }),
     db.jobMatch.count({ where: { userId } }),
     db.jobMatch.count({ where: { userId, createdAt: { gte: since } } }),
-    db.$queryRaw<Array<{ average: number | null }>>`SELECT AVG("similarityScore")::double precision AS average FROM job_matches WHERE "userId" = ${userId} AND COALESCE("scoreBreakdown"->>'unscored', 'false') <> 'true'`,
+    db.$queryRaw<Array<{ average: number | null }>>`SELECT AVG("similarityScore")::double precision AS average FROM job_matches WHERE "userId" = ${userId} AND COALESCE("scoreBreakdown"->>'unscored', 'false') <> 'true' AND COALESCE("scoreBreakdown"->>'blocked', 'false') <> 'true'`,
     db.jobMatch.findMany({
       where: { userId },
       orderBy: { updatedAt: "desc" },
@@ -66,7 +67,7 @@ export default async function AnalyticsPage() {
           { label: "Total matches", value: total.toLocaleString() },
           { label: "Discovered in 30 days", value: recentCount.toLocaleString() },
           { label: "Active applications", value: progressed.toLocaleString() },
-          { label: "Average match score", value: avgScore === null ? "—" : `${Math.round(avgScore * 100)}%` },
+          { label: "Average saved fit", value: avgScore === null ? "—" : `${Math.round(avgScore * 100)}%` },
         ].map((stat) => (
           <div key={stat.label} className="rounded-xl border border-gray-200 bg-white p-5">
             <p className="text-sm text-gray-500">{stat.label}</p>
@@ -122,7 +123,7 @@ export default async function AnalyticsPage() {
                   <p className="truncate text-xs text-gray-500">{match.jobListing.companyName}</p>
                   <div className="mt-1 flex justify-between text-xs text-gray-500">
                     <span>{stages.find((stage) => stage.key === match.status)?.label ?? match.status}</span>
-                    <span className="tabular-nums">{(match.scoreBreakdown as { unscored?: boolean } | null)?.unscored ? "Not yet scored" : `${Math.round(match.similarityScore * 100)}% match`}</span>
+                    <span className="tabular-nums">{fitLabel(match.similarityScore, match.scoreBreakdown)}</span>
                   </div>
                 </div>
               ))}

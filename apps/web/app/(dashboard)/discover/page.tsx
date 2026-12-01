@@ -7,7 +7,9 @@ import { Search, MapPin, ExternalLink, Building2, Briefcase, ChevronLeft, Chevro
 import { formatDistanceToNow } from "date-fns";
 import { EMPLOYMENT_TYPES, EXPERIENCE_LEVELS, STALE_DAYS } from "@ojp/queue/src/job-metadata";
 import { safePublicUrl } from "@ojp/queue/src/source-policy";
-import { readFilters, filterQuery, discoveryWhere, discoveryOrder, salaryLabel, PAGE_SIZE } from "@/lib/discovery-filters";
+import { readFilters, filterQuery, salaryLabel, PAGE_SIZE } from "@/lib/discovery-filters";
+import { loadDiscoveryResults } from "@/lib/recommendations";
+import { FitEvidence } from "@/components/discovery/FitEvidence";
 import { MATCH_STATUSES, STATUS_LABELS } from "@/lib/tracker";
 import { DiscoveryControls, SaveJobButton, WatchCompanyButton } from "@/components/discovery/DiscoveryActions";
 
@@ -31,22 +33,24 @@ export default async function DiscoverPage({ searchParams }: { searchParams: Pro
     db.companyWatch.findMany({ where: { userId }, orderBy: { companyName: "asc" }, take: 50 }),
   ]);
   const watched = watches.map(w => w.companyKey);
-  const where = discoveryWhere(filters, userId, watched);
-  const [jobs, count] = await Promise.all([
-    db.jobListing.findMany({
-      where, orderBy: discoveryOrder(filters), skip: (page - 1) * PAGE_SIZE, take: PAGE_SIZE,
-      select: { id: true, jobTitle: true, companyName: true, companyKey: true, descriptionRaw: true, locationRaw: true, workMode: true, employmentType: true, experienceLevel: true, sourcePortal: true, applyUrl: true, baseSalaryMin: true, baseSalaryMax: true, currency: true, lastSeenAt: true, postedAt: true, discoveredAt: true, deadlineAt: true, ownerUserId: true, matches: { where: { userId }, take: 1, select: { id: true, similarityScore: true, scoreBreakdown: true, status: true } } },
-    }),
-    db.jobListing.count({ where }),
-  ]);
+  const results = await loadDiscoveryResults(db, userId, filters, page, watched);
+  const { jobs, count } = results;
+  const recommended = filters.sort === "fit";
   const lastPage = Math.max(1, Math.min(500, Math.ceil(count / PAGE_SIZE)));
   if (page > lastPage) redirect("/discover" + filterQuery(filters, lastPage));
   const href = (p = 1) => "/discover" + filterQuery(filters, p);
   return <div className="max-w-7xl mx-auto space-y-5">
     <header className="flex flex-wrap justify-between items-start gap-3">
       <div><div className="text-xs font-semibold tracking-widest uppercase text-blue-600 mb-1">Opportunity explorer</div><h1 className="text-2xl font-bold text-gray-900">Discover jobs</h1><p className="text-sm text-gray-500 mt-1">Search across connected sources, save opportunities and follow companies.</p></div>
+      <Link href="/discover?sort=fit&tracker=untracked" className="text-sm font-medium text-blue-700 bg-blue-50 rounded-lg px-4 py-2 hover:bg-blue-100">Recommended for you →</Link>
       <Link href="/settings/scrapers" className="text-sm font-medium text-blue-700 bg-blue-50 rounded-lg px-4 py-2 hover:bg-blue-100">Manage sources →</Link>
     </header>
+    {recommended && <section className="rounded-xl border border-blue-200 bg-blue-50 p-4 space-y-2">
+      <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-semibold text-blue-900">Recommended for you</h2><Link href="/settings/profile" className="text-sm font-medium text-blue-700 hover:underline">Edit matching preferences →</Link></div>
+      <p className="text-sm text-blue-800">{results.hasProfile ? `Ranked ${results.considered.toLocaleString()} of ${results.total.toLocaleString()} filtered listings using your saved titles, skills and preferences${results.vectorCount > 0 ? ", plus available semantic vectors" : ""}. Only eligible jobs with a sufficient signal are shown.` : "Add target roles or skills to your profile to unlock personalized recommendations. Browse all jobs at any time."}</p>
+      {results.truncated && <p className="text-xs text-blue-800">Ranking is bounded to the 400 newest filtered listings. Narrow the location, source or keywords for a more targeted list.</p>}
+      <p className="text-xs text-blue-700">Fit estimates describe evidence in the listing, not verified eligibility or a hiring probability. No AI credits are used.</p>
+    </section>}
     <form key={filterQuery(filters)} action="/discover" method="GET" className="bg-white border border-gray-200 rounded-xl p-4 space-y-4">
       <div className="grid md:grid-cols-[2fr_1fr_auto] gap-3 items-end">
         <label className={label}>Keywords<input className={field} name="q" defaultValue={filters.q} maxLength={120} placeholder="Title, skills, company…" /></label>
@@ -69,7 +73,7 @@ export default async function DiscoverPage({ searchParams }: { searchParams: Pro
         <label className="flex items-center gap-2"><input type="checkbox" name="india" value="1" defaultChecked={!!filters.india} /> India locations</label>
         <label className="flex items-center gap-2"><input type="checkbox" name="watch" value="1" defaultChecked={!!filters.watch} /> Watched companies</label>
         <label className="flex items-center gap-2"><input type="checkbox" name="stale" value="1" defaultChecked={!!filters.stale} /> Include stale / expired</label>
-        <label className="flex items-center gap-2 ml-auto">Sort <select className="border border-gray-200 rounded-lg px-2 py-1 bg-white" name="sort" defaultValue={filters.sort}><option value="newest">Newest discovered</option><option value="recent">Recently seen</option><option value="salary">Salary (selected currency)</option></select></label>
+        <label className="flex items-center gap-2 ml-auto">Sort <select className="border border-gray-200 rounded-lg px-2 py-1 bg-white" name="sort" defaultValue={filters.sort}><option value="fit">Recommended for you</option><option value="newest">Newest discovered</option><option value="recent">Recently seen</option><option value="salary">Salary (selected currency)</option></select></label>
         <Link href="/discover" className="text-blue-600 text-xs font-medium hover:underline">Reset</Link>
       </div>
       <p className="text-xs text-gray-400">India uses explicit location terms, not remote eligibility. LPA uses disclosed annual INR salaries; salary sorting defaults to INR if no currency is selected.</p>
@@ -77,19 +81,20 @@ export default async function DiscoverPage({ searchParams }: { searchParams: Pro
     <div className="grid lg:grid-cols-[1fr_300px] gap-5 items-start">
       <section className="min-w-0 space-y-3">
         <nav aria-label="Tracker quick filters" className="flex flex-wrap gap-2">
+          <Link href={"/discover" + filterQuery({...filters, sort: recommended ? "newest" : "fit", tracker: recommended ? filters.tracker : "untracked"})} aria-current={recommended ? "page" : undefined} className={`rounded-lg border px-3 py-2 text-xs font-medium ${recommended ? "bg-blue-600 border-blue-600 text-white" : "bg-white border-blue-200 text-blue-700"}`}>{recommended ? "Exit recommendations" : "Recommended for you"}</Link>
           {([["", "All jobs"], ["untracked", "New to me"], ["tracked", "In tracker"]] as const).map(([value, name]) => <Link key={value} aria-current={filters.tracker === value ? "page" : undefined} href={"/discover" + filterQuery({...filters, tracker: value})} className={`rounded-lg border px-3 py-2 text-xs font-medium ${filters.tracker === value ? "bg-blue-50 border-blue-200 text-blue-700" : "bg-white border-gray-200 text-gray-600 hover:border-blue-200"}`}>{name}</Link>)}
         </nav>
-        <div className="flex items-center justify-between"><h2 className="text-sm font-semibold text-gray-800">{count.toLocaleString()} {count === 1 ? "opportunity" : "opportunities"}</h2><span className="text-xs text-gray-500">Page {page} of {lastPage}</span></div>
-        {jobs.length === 0 ? <div className="bg-white p-10 rounded-xl border border-dashed border-gray-200 text-center space-y-3"><Briefcase size={32} className="mx-auto text-gray-300" /><h3 className="font-semibold text-gray-800">No jobs found</h3><p className="text-sm text-gray-500">Try fewer filters, configure a source, or import a job link to your personal tracker.</p><div className="flex items-center justify-center gap-4 text-sm"><Link className="text-blue-600 font-medium" href="/discover">Clear filters</Link><Link className="text-blue-600 font-medium" href="/settings/scrapers">Configure sources</Link></div></div> : jobs.map(job => {
+        <div className="flex items-center justify-between"><h2 className="text-sm font-semibold text-gray-800">{count.toLocaleString()} {count === 1 ? "opportunity" : "opportunities"}{recommended ? " recommended" : ""}</h2><span className="text-xs text-gray-500">Page {page} of {lastPage}</span></div>
+        {jobs.length === 0 ? <div className="bg-white p-10 rounded-xl border border-dashed border-gray-200 text-center space-y-3"><Briefcase size={32} className="mx-auto text-gray-300" /><h3 className="font-semibold text-gray-800">{recommended ? "No strong profile signals in these results" : "No jobs found"}</h3><p className="text-sm text-gray-500">{recommended ? "Try broader target titles, update skills or browse all jobs. Missing evidence does not prove that a role is unsuitable." : "Try fewer filters, configure a source, or import a job link to your personal tracker."}</p><div className="flex items-center justify-center gap-4 text-sm"><Link className="text-blue-600 font-medium" href="/discover">Clear filters</Link><Link className="text-blue-600 font-medium" href="/settings/scrapers">Configure sources</Link></div></div> : jobs.map(job => {
           const match = job.matches[0];
-          const unscored = (match?.scoreBreakdown as { unscored?: boolean } | null)?.unscored;
           const stale = !job.ownerUserId && job.lastSeenAt.getTime() < Date.now() - STALE_DAYS * 86400000;
           const expired = job.deadlineAt && job.deadlineAt.getTime() <= Date.now();
           const url = publicLink(job.applyUrl);
           const desc = job.descriptionRaw.replace(/\s+/g, " ").trim();
           return <article key={job.id} className="rounded-xl bg-white border border-gray-200 p-4 sm:p-5 space-y-3 hover:border-blue-200">
             <div className="flex justify-between gap-3 items-start"><div className="flex gap-3 items-start min-w-0"><div className="w-10 h-10 rounded-lg bg-blue-50 text-blue-700 flex items-center justify-center shrink-0"><Building2 size={19} /></div><div className="min-w-0"><p className="text-xs font-semibold text-gray-500 break-words">{job.companyName}</p><h3 className="text-base font-bold text-gray-900 break-words">{job.jobTitle}</h3><p className="flex gap-1 items-center mt-1 text-xs text-gray-500"><MapPin size={13} className="shrink-0" />{job.locationRaw}</p></div></div><span className="shrink-0 rounded-full px-2 py-1 bg-blue-50 text-blue-700 text-xs font-medium">{job.sourcePortal}{job.ownerUserId ? " · Private" : ""}</span></div>
-            <div className="flex flex-wrap gap-2"><span className={pill}>{display(job.workMode)}</span><span className={pill}>{display(job.employmentType)}</span><span className={pill}>{job.experienceLevel === "UNKNOWN" ? "Experience unspecified" : display(job.experienceLevel) + " · estimated"}</span><span className={pill}>{salaryLabel(job.baseSalaryMin, job.baseSalaryMax, job.currency)}</span>{stale && <span className="text-xs bg-amber-50 text-amber-700 rounded-full px-2 py-1">Stale · verify availability</span>}{expired && <span className="text-xs bg-red-50 text-red-700 rounded-full px-2 py-1">Deadline passed</span>}{match && <span className={pill}>{STATUS_LABELS[match.status]}</span>}{match && <span className="text-xs bg-blue-50 text-blue-700 rounded-full px-2 py-1">{unscored ? "Saved · not yet scored" : `${Math.round(match.similarityScore * 100)}% match`}</span>}</div>
+            <div className="flex flex-wrap gap-2"><span className={pill}>{display(job.workMode)}</span><span className={pill}>{display(job.employmentType)}</span><span className={pill}>{job.experienceLevel === "UNKNOWN" ? "Experience unspecified" : display(job.experienceLevel) + " · estimated"}</span><span className={pill}>{salaryLabel(job.baseSalaryMin, job.baseSalaryMax, job.currency)}</span>{stale && <span className="text-xs bg-amber-50 text-amber-700 rounded-full px-2 py-1">Stale · verify availability</span>}{expired && <span className="text-xs bg-red-50 text-red-700 rounded-full px-2 py-1">Deadline passed</span>}{match && <span className={pill}>{STATUS_LABELS[match.status]}</span>}</div>
+            {job.fit && <FitEvidence fit={job.fit} />}
             {desc && <details className="text-sm text-gray-600"><summary className="cursor-pointer text-xs text-gray-500 hover:text-blue-600">Job description</summary><p className="whitespace-pre-wrap break-words mt-2">{job.descriptionRaw.slice(0,20000)}</p></details>}
             <div className="flex flex-wrap gap-2 items-center border-t border-gray-100 pt-3"><span className="text-xs text-gray-400 mr-auto">{job.postedAt ? "Posted" : "Discovered"} {formatDistanceToNow(job.postedAt ?? job.discoveredAt, { addSuffix: true })}</span><WatchCompanyButton company={job.companyName} watched={watched.includes(job.companyKey)} /><SaveJobButton id={job.id} matchId={match?.id} />{url && <a href={url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 bg-blue-600 hover:bg-blue-700 rounded-lg px-3 py-2 text-xs text-white font-semibold">View job <ExternalLink size={12} /></a>}</div>
           </article>;

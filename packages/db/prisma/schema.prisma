@@ -157,6 +157,8 @@ model UserProfile {
   targetTitles     String[]        @default([])
   excludedTerms    String[]        @default([])
   minimumSalary    Int?
+  minimumSalaryCurrency String @default("USD")
+  preferredLocations String[] @default([])
   preferredMode    WorkMode        @default(REMOTE)
   embeddingEngine  EmbeddingEngine @default(LOCAL_MINILM)
 

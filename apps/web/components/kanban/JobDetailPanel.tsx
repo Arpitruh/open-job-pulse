@@ -1,5 +1,7 @@
 "use client";
 
+import { storedFit } from "@ojp/queue/src/job-fit";
+import { FitEvidence } from "@/components/discovery/FitEvidence";
 import { salaryLabel } from "@ojp/queue/src/job-metadata";
 
 import { useState, useRef, useEffect } from "react";
@@ -70,6 +72,7 @@ export default function JobDetailPanel({
   if (!match) return null;
 
   const { jobListing } = match;
+  const currentFit = storedFit(match.similarityScore, match.scoreBreakdown);
 
 async function handleGenerateCoverLetter() {
   if (!hasAiKey) {
@@ -244,7 +247,7 @@ async function handleGenerateCoverLetter() {
           {activeTab === "details" && (
             <div className="p-6 space-y-5">
               {/* Match score breakdown */}
-              {match.scoreBreakdown?.unscored ? <p className="text-sm text-gray-500">This job was saved manually. A compatibility score is not available yet.</p> : match.scoreBreakdown && (
+              {currentFit && !currentFit.breakdown.unscored ? <div className="space-y-2"><FitEvidence fit={currentFit} /><p className="text-xs text-gray-500">Last saved estimate. Discover shows fit against your current profile.</p></div> : match.scoreBreakdown?.unscored ? <p className="text-sm text-gray-500">This job was saved manually. A compatibility score is not available yet.</p> : match.scoreBreakdown && (
                 <div>
                   <h3 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">
                     Match Breakdown
@@ -252,7 +255,7 @@ async function handleGenerateCoverLetter() {
                   <div className="bg-gray-50 rounded-xl p-4 space-y-2">
                     <div className="flex items-center justify-between">
                       <span className="text-sm text-gray-600">
-                        Similarity Score
+                        Previous match estimate
                       </span>
                       <span className="text-sm font-bold text-blue-600">
                         {Math.round(match.similarityScore * 100)}%

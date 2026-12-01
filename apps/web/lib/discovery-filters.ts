@@ -16,7 +16,7 @@ export const filterSchema = z.object({
   currency: z.enum(["", "INR", "USD", "EUR", "GBP"]).catch(""),
   minLpa: z.coerce.number().min(0).max(1000).catch(0),
   age: z.enum(["", "1", "7", "30"]).catch(""),
-  sort: z.enum(["newest", "recent", "salary"]).catch("newest"),
+  sort: z.enum(["newest", "recent", "salary", "fit"]).catch("newest"),
   india: z.enum(["", "1"]).catch(""),
   watch: z.enum(["", "1"]).catch(""),
   stale: z.enum(["", "1"]).catch(""),

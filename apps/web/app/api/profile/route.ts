@@ -3,12 +3,15 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { db } from "@ojp/db";
 import { z } from "zod";
+import { SALARY_CURRENCIES } from "@ojp/queue/src/job-fit";
 import { queueProfileRematch } from "@/lib/discovery-queue";
 
 const UpdateSchema = z.object({
   fullName: z.string().min(1).max(100),
   headline: z.string().max(200).optional(),
-  minimumSalary: z.number().int().min(0).optional().nullable(),
+  minimumSalary: z.number().int().min(0).max(2147483647).optional().nullable(),
+  minimumSalaryCurrency: z.enum(SALARY_CURRENCIES).optional(),
+  preferredLocations: z.array(z.string().trim().min(1).max(100)).max(20).optional(),
   preferredMode: z.enum(["REMOTE", "HYBRID", "ON_SITE"]),
   parsedSkills: z.array(z.string().trim().min(1).max(100)).max(100).default([]),
   targetTitles: z.array(z.string().trim().min(1).max(100)).max(100).default([]),
@@ -35,6 +38,8 @@ export async function PUT(req: NextRequest) {
         fullName: body.fullName,
         headline: body.headline,
         minimumSalary: body.minimumSalary,
+        minimumSalaryCurrency: body.minimumSalaryCurrency,
+        preferredLocations: body.preferredLocations,
         preferredMode: body.preferredMode,
         parsedSkills: body.parsedSkills,
         targetTitles: body.targetTitles,
@@ -45,6 +50,8 @@ export async function PUT(req: NextRequest) {
         fullName: body.fullName,
         headline: body.headline,
         minimumSalary: body.minimumSalary,
+        minimumSalaryCurrency: body.minimumSalaryCurrency,
+        preferredLocations: body.preferredLocations,
         preferredMode: body.preferredMode,
         parsedSkills: body.parsedSkills,
         targetTitles: body.targetTitles,
