@@ -65,3 +65,18 @@ and retries. OpenJobPulse's BullMQ worker retries submission failures.
   transactional emails require separately defined templates and integration.
 - The worker needs to be hosted continuously; Vercel's web deployment does
   not run these BullMQ consumers.
+
+## Password recovery (web application)
+
+The password-reset endpoint can use the same Notification Service, but it needs
+a separately scoped credential in the web server's Vercel environment. Publish
+an OpenJobPulse email template with slug `openjobpulse-password-reset` and
+required variables `resetUrl` and `expiryMinutes`. Use an HTML link to
+`{{resetUrl}}` and instruct the recipient that the link expires in 15 minutes.
+Set `NOTIFICATION_SERVICE_URL` and `NOTIFICATION_SERVICE_API_KEY` on the web
+deployment; optionally override the slug with
+`NOTIFICATION_SERVICE_PASSWORD_RESET_TEMPLATE`. Until both settings are
+supplied, the existing Resend configuration remains the mail transport.
+Test delivery before production rollout: the provider's queued status is not
+proof of email delivery. Links retain their existing HMAC and password-hash
+binding. Notification requests expire with the reset token.
