@@ -53,7 +53,7 @@ export async function sendNotificationPasswordReset(
       !["pending", "queued", "processing", "sent", "delivered"].includes(result.status)) {
     throw new Error("Notification Service did not accept reset request");
   }
-  return result;
+  return { notificationId: result.notificationId, status: result.status };
 }
 
 // Status is scoped to the calling application. Only return known status values;
