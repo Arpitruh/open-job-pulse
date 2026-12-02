@@ -1,8 +1,8 @@
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
 import { db } from "@ojp/db";
 import { Resend } from "resend";
 import crypto from "crypto";
-import { notificationResetConfig, sendNotificationPasswordReset } from "@/lib/password-reset-email";
+import { notificationResetConfig, observeNotificationStatus, sendNotificationPasswordReset } from "@/lib/password-reset-email";
 
 export const maxDuration = 90;
 
@@ -39,11 +39,17 @@ export async function POST(req: NextRequest) {
     url.searchParams.set("token", payload + "." + signature);
     try {
       if (notificationConfig) {
-        await sendNotificationPasswordReset(notificationConfig, {
+        const config = notificationConfig;
+        const notification = await sendNotificationPasswordReset(config, {
           recipient: user.email,
           resetUrl: url.toString(),
           expiresAt: expires,
           idempotencyKey: "password-reset:" + crypto.createHash("sha256").update(payload).digest("hex"),
+        });
+        console.info("Password reset notification accepted", notification.notificationId, notification.status);
+        after(async () => {
+          const status = await observeNotificationStatus(config, notification.notificationId, notification.status);
+          console.info("Password reset notification status", notification.notificationId, status);
         });
       } else {
         const resend = new Resend(process.env.RESEND_API_KEY);
