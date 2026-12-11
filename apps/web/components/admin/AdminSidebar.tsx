@@ -23,6 +23,7 @@ const navItems = [
   { href: "/admin/scrapers", label: "Scrapers", icon: Radio },
   { href: "/admin/listings", label: "Listings", icon: FileText },
   { href: "/admin/credits", label: "Credits", icon: Zap },
+  { href: "/admin/audit", label: "Audit log", icon: Shield },
 ];
 
 export default function AdminSidebar() {

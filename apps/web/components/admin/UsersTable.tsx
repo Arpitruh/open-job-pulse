@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { Search, ChevronLeft, ChevronRight, Ban, Gift, ExternalLink } from "lucide-react";
@@ -30,7 +31,7 @@ export default function UsersTable({ users, total, page, pageSize }: Props) {
   function applyFilter(params: Record<string, string>) {
     const sp = new URLSearchParams(searchParams.toString());
     Object.entries(params).forEach(([k, v]) => { if (v) sp.set(k, v); else sp.delete(k); });
-    sp.set("page", "1");
+    if (!("page" in params)) sp.set("page", "1");
     router.push(`/admin/users?${sp.toString()}`);
   }
 
@@ -83,6 +84,7 @@ export default function UsersTable({ users, total, page, pageSize }: Props) {
           <option value="PAST_DUE">Past Due</option>
           <option value="CANCELLED">Cancelled</option>
         </select>
+        <select aria-label="Filter by role" value={searchParams.get("role") ?? ""} onChange={(e) => applyFilter({ role: e.target.value })} className="text-sm border border-gray-200 rounded-lg px-3 py-2 bg-white"><option value="">All roles</option><option value="ADMIN">Administrator</option><option value="USER">User</option></select>
       </div>
       <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
         <div className="overflow-x-auto">
@@ -110,16 +112,17 @@ export default function UsersTable({ users, total, page, pageSize }: Props) {
                       <p className="text-xs text-gray-400 mt-1">Ends {formatDistanceToNow(new Date(user.subscription.trialEnd), { addSuffix: true })}</p>
                     )}
                   </td>
-                  <td className="px-5 py-4 text-gray-700">{user.subscription?.planName ?? "—"}</td>
-                  <td className="px-5 py-4"><span className={`font-medium ${user.creditBalance < 10 ? "text-red-600" : "text-gray-700"}`}>{user.creditBalance}</span></td>
+                  <td className="px-5 py-4 text-gray-700">{user.role === "ADMIN" ? "Administrator" : user.subscription?.planName ?? "Free"}</td>
+                  <td className="px-5 py-4"><span className={`font-medium ${user.creditBalance < 10 ? "text-red-600" : "text-gray-700"}`}>{user.role === "ADMIN" ? "Unlimited" : user.creditBalance}</span></td>
                   <td className="px-5 py-4 text-gray-500 text-xs">{format(new Date(user.createdAt), "MMM d, yyyy")}</td>
                   <td className="px-5 py-4">
                     <div className="flex items-center gap-1.5">
-                      <button onClick={() => handleGrantCredits(user.id, user.email)} disabled={grantingId === user.id} className="p-1.5 rounded-lg hover:bg-green-50 text-gray-400 hover:text-green-600 transition-colors" title="Grant credits"><Gift className="w-4 h-4" /></button>
+                      <Link href={`/admin/users/${user.id}`} className="text-xs font-semibold text-purple-700 hover:underline px-2 py-1">Details</Link>
+                      {user.role !== "ADMIN" && <button onClick={() => handleGrantCredits(user.id, user.email)} disabled={grantingId === user.id} className="p-1.5 rounded-lg hover:bg-green-50 text-gray-400 hover:text-green-600 transition-colors" title="Grant credits"><Gift className="w-4 h-4" /></button>}
                       {user.subscription?.stripeCustomerId && (
                         <a href={`https://dashboard.stripe.com/customers/${user.subscription.stripeCustomerId}`} target="_blank" rel="noopener noreferrer" className="p-1.5 rounded-lg hover:bg-blue-50 text-gray-400 hover:text-blue-600 transition-colors" title="View in Stripe"><ExternalLink className="w-4 h-4" /></a>
                       )}
-                      <button onClick={() => handleBanUser(user.id, user.email)} disabled={banningId === user.id} className="p-1.5 rounded-lg hover:bg-red-50 text-gray-400 hover:text-red-600 transition-colors" title="Ban user"><Ban className="w-4 h-4" /></button>
+                      {user.role !== "ADMIN" && <button onClick={() => handleBanUser(user.id, user.email)} disabled={banningId === user.id} className="p-1.5 rounded-lg hover:bg-red-50 text-gray-400 hover:text-red-600 transition-colors" title="Ban user"><Ban className="w-4 h-4" /></button>}
                     </div>
                   </td>
                 </tr>

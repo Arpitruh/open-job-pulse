@@ -7,18 +7,20 @@ import UsersTable from "@/components/admin/UsersTable";
 export default async function AdminUsersPage({
   searchParams,
 }: {
-  searchParams: Promise<{ page?: string; status?: string; q?: string }>;
+  searchParams: Promise<{ page?: string; status?: string; q?: string; role?: string }>;
 }) {
   const session = await getServerSession(authOptions);
   if (!session?.user?.id || session.user.role !== "ADMIN") redirect("/dashboard");
 
   const params = await searchParams;
-  const page = parseInt(params.page ?? "1");
+  const requestedPage = Number(params.page ?? "1");
+  const page = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? Math.min(requestedPage, 1000000) : 1;
   const pageSize = 20;
   const skip = (page - 1) * pageSize;
   const statusFilter = params.status;
   const query = params.q;
   const where: Prisma.UserWhereInput = {};
+  if (params.role === "ADMIN" || params.role === "USER") where.role = params.role;
   if (query) {
     where.OR = [
       { email: { contains: query, mode: "insensitive" } },
