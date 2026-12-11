@@ -9,7 +9,7 @@ import {
   type SalaryRange,
   type WorkMode,
 } from "./text.utils";
-import { errorMessage, errorCode } from "@ojp/ai";
+import { errorMessage, errorCode, companyKey, inferEmploymentType, inferExperienceLevel } from "@ojp/ai";
 
 export const SCRAPER_USER_AGENT = "OpenJobPulse/1.0 (+https://openjobpulse.com/bot)";
 /** Product token matched against robots.txt User-agent groups. */
@@ -32,6 +32,8 @@ export interface RawJobListing {
   applyUrl: string;
   descriptionRaw: string;
   postedAt?: Date;
+  /** Structured employment hint from the source (e.g. "Full-time"), if any. */
+  employmentHint?: string;
 }
 
 export interface NormalizedListing extends RawJobListing {
@@ -226,8 +228,16 @@ export abstract class BaseScraper {
             { applyUrl: { in: batch.map((c) => c.applyUrl) } },
           ],
         },
-        select: { contentHash: true, applyUrl: true },
+        select: { id: true, contentHash: true, applyUrl: true },
       });
+      // Still listed at the source: refresh lastSeenAt so Discover can tell
+      // live jobs from stale ones.
+      if (existing.length) {
+        await db.jobListing.updateMany({
+          where: { id: { in: existing.map((e) => e.id) } },
+          data: { lastSeenAt: new Date() },
+        });
+      }
       const known = new Set<string>();
       for (const e of existing) {
         known.add(e.contentHash);
@@ -244,7 +254,10 @@ export abstract class BaseScraper {
             data: {
               contentHash: listing.contentHash,
               companyName: listing.companyName,
+              companyKey: companyKey(listing.companyName),
               jobTitle: listing.jobTitle,
+              employmentType: inferEmploymentType(listing.jobTitle, listing.employmentHint),
+              experienceLevel: inferExperienceLevel(listing.jobTitle),
               locationRaw: listing.locationRaw,
               workMode: listing.workMode,
               baseSalaryMin: listing.baseSalaryMin,

@@ -10,8 +10,8 @@ if (url) process.env.DATABASE_URL = url; // before @ojp/db creates its client
 describe("embeddings and matching (database)", { skip: !url && "TEST_DATABASE_URL not set", timeout: 300_000 }, () => {
   let db: typeof import("@ojp/db").db;
   let embeddings: typeof import("../src/embeddings");
-  let similarity: typeof import("../src/matching/similarity");
-  let scoring: typeof import("../src/matching/scoring");
+  let similarity: typeof import("@ojp/ai");
+  let scoring: typeof import("@ojp/ai");
 
   const tag = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
   const ids = { engineer: "", nurse: "", empty: "", backend: "", nursing: "" };
@@ -27,8 +27,8 @@ describe("embeddings and matching (database)", { skip: !url && "TEST_DATABASE_UR
   before(async () => {
     ({ db } = await import("@ojp/db"));
     embeddings = await import("../src/embeddings");
-    similarity = await import("../src/matching/similarity");
-    scoring = await import("../src/matching/scoring");
+    similarity = await import("@ojp/ai");
+    scoring = similarity;
 
     const user = (name: string, profile: Record<string, unknown>) =>
       db.user.create({ data: { email: `${name}-${tag}@example.test`, profile: { create: { fullName: name, ...profile } } } });

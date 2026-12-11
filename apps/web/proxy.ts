@@ -49,6 +49,7 @@ export async function proxy(req: NextRequest) {
   if (
     pathname.startsWith("/dashboard") ||
     pathname.startsWith("/kanban") ||
+    pathname.startsWith("/discover") ||
     pathname.startsWith("/skills-gap") ||
     pathname.startsWith("/settings") ||
     pathname.startsWith("/analytics")
@@ -59,13 +60,10 @@ export async function proxy(req: NextRequest) {
     return NextResponse.next();
   }
 
-  // ── Auth routes — redirect if already logged in ───────────────
-  if (pathname.startsWith("/login") || pathname.startsWith("/register")) {
-    if (token) {
-      return NextResponse.redirect(new URL("/dashboard", req.url));
-    }
-  }
-
+  // Auth pages stay reachable even with a session cookie. A cookie can outlive
+  // its user (banned or deleted account): redirecting /login to /dashboard
+  // then bounced between the two pages forever, because the dashboard finds
+  // no user and sends the browser back to /login.
   return NextResponse.next();
 }
 
@@ -74,6 +72,7 @@ export const config = {
     "/api/:path*",
     "/dashboard/:path*",
     "/kanban/:path*",
+    "/discover/:path*",
     "/skills-gap/:path*",
     "/settings/:path*",
     "/analytics/:path*",

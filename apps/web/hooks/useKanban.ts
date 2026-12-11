@@ -16,6 +16,8 @@ export interface ScoreBreakdown {
   matched?: string[];
   penalised?: string[];
   method?: "semantic" | "keyword";
+  /** Added from the Discover page rather than by automatic matching. */
+  savedManually?: boolean;
 }
 
 /** Activity entries are free-form JSON; status changes carry from/to. */

@@ -193,6 +193,7 @@ export class WorkdayScraper extends BaseScraper {
 
     return {
       externalId: `workday-${this.site.tenant}-${info.jobReqId ?? item.bulletFields?.[0] ?? externalPath}`,
+      employmentHint: info.timeType,
       companyName: detail.hiringOrganization?.name?.trim() || titleCase(this.site.tenant),
       jobTitle: info.title ?? item.title ?? "Untitled Position",
       locationRaw: locationText,

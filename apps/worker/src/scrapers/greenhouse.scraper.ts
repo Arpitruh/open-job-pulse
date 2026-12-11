@@ -61,6 +61,10 @@ export class GreenhouseScraper extends BaseScraper {
 
     return {
       externalId: `greenhouse-${job.id}`,
+      employmentHint: (job.metadata ?? [])
+        .filter((m) => /employment|commitment|time type/i.test(m.name))
+        .map((m) => String(m.value ?? ""))
+        .join(" "),
       companyName: this.companyName || titleCase(this.extractBoardToken(this.config.sourceUrl)),
       jobTitle: job.title,
       locationRaw: locationText,

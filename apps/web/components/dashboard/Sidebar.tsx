@@ -12,11 +12,13 @@ import {
   BriefcaseBusiness,
   LogOut,
   Shield,
+  Search,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const navItems = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
+  { href: "/discover", label: "Discover", icon: Search },
   { href: "/kanban", label: "Job Board", icon: Kanban },
   { href: "/skills-gap", label: "Skills Gap", icon: BrainCircuit },
   { href: "/analytics", label: "Analytics", icon: BarChart3 },
@@ -89,4 +91,4 @@ export default function Sidebar({ userRole }: { userRole: string }) {
       </div>
     </aside>
   );
-}
+}

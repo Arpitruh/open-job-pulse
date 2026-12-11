@@ -93,6 +93,7 @@ export class AshbyScraper extends BaseScraper {
 
     return {
       externalId: job.jobUrl,
+      employmentHint: job.employmentType,
       companyName: titleCase(ashbyBoardId(this.config.sourceUrl)),
       jobTitle: job.title,
       locationRaw: loc,

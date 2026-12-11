@@ -146,6 +146,8 @@ model User {
   coverLetters      CoverLetter[]
   optimizationRuns  ResumeOptimizationRun[]
   skillsGapReports  SkillsGapReport[]
+  savedSearches     SavedSearch[]
+  companyWatches    CompanyWatch[]
 
   @@map("users")
 }
@@ -372,12 +374,20 @@ model JobListing {
   postedAt        DateTime?
   discoveredAt    DateTime  @default(now())
 
+  // Discovery metadata (filled by scrapers; see @ojp/ai job-metadata)
+  companyKey      String    @default("")         // normalised company name
+  employmentType  String    @default("UNKNOWN")  // FULL_TIME | PART_TIME | CONTRACT | ...
+  experienceLevel String    @default("UNKNOWN")  // ENTRY | MID | SENIOR | LEAD (estimated)
+  lastSeenAt      DateTime  @default(now())      // last time a scraper saw it live
+
   matches         JobMatch[]
 
   @@index([companyName])
   @@index([discoveredAt])
   @@index([isFlagged])
   @@index([applyUrl])  // scraper de-duplication lookups
+  @@index([companyKey])
+  @@index([lastSeenAt])
   @@map("job_listings")
 }
 
@@ -538,6 +548,34 @@ model SkillsGapReport {
 // ═══════════════════════════════════════════════════════════
 //  ADMIN
 // ═══════════════════════════════════════════════════════════
+
+// ═══════════════════════════════════════════════════════════
+//  DISCOVERY
+// ═══════════════════════════════════════════════════════════
+
+model SavedSearch {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name      String
+  filters   Json     // Discover page filters (validated on read)
+  createdAt DateTime @default(now())
+
+  @@unique([userId, name])
+  @@map("saved_searches")
+}
+
+model CompanyWatch {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  companyName String
+  companyKey  String
+  createdAt   DateTime @default(now())
+
+  @@unique([userId, companyKey])
+  @@map("company_watches")
+}
 
 model AdminAuditLog {
   id          String    @id @default(cuid())

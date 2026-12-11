@@ -3,8 +3,14 @@ import { redisConnection, dispatchQueue } from "@ojp/queue";
 import { db, FREE_WEEKLY_MATCH_LIMIT, freeTierWindowStart, planTier } from "@ojp/db";
 import type { MatchJobsJob, RefreshProfileJob } from "@ojp/queue";
 import { ensureListingVector, refreshProfileVector } from "../embeddings";
-import { scoreListing, type Listing, type MatchResult, type Profile } from "../matching/scoring";
-import { similaritiesForListing, similaritiesForProfile } from "../matching/similarity";
+import {
+  scoreListing,
+  similaritiesForListing,
+  similaritiesForProfile,
+  type Listing,
+  type MatchResult,
+  type Profile,
+} from "@ojp/ai";
 import { notifyUser } from "../realtime";
 import { errorCode } from "@ojp/ai";
 

@@ -80,6 +80,7 @@ export class LeverScraper extends BaseScraper {
 
     return {
       externalId: `lever-${job.id}`,
+      employmentHint: job.categories?.commitment,
       companyName: titleCase(this.extractCompanySlug(this.config.sourceUrl)),
       jobTitle: job.text,
       locationRaw: locationText,

@@ -1,5 +1,5 @@
 import type { JobListing, UserProfile } from "@ojp/db";
-import { containsTerm, matchesSkill } from "@ojp/ai";
+import { containsTerm, matchesSkill } from "../skills";
 
 // Pure scoring for one listing against one profile: hard filters, target
 // titles, then semantic similarity (or keyword overlap without vectors).
