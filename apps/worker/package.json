@@ -25,7 +25,7 @@
     "eslint-config-next": "0.2.4",
     "eslint-config-prettier": "6.15.0",
     "ioredis": "^5.4.1",
-    "next": "16.4.4",
+    "next": "16.5.1",
     "node-cron": "^4.6.0",
     "playwright": "^1.45.1",
     "resend": "^6.37.0",
