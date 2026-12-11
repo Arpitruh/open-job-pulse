@@ -6,6 +6,7 @@ import { verify } from "argon2";
 import crypto from "crypto";
 import { cookies, headers } from "next/headers";
 import { getToken } from "next-auth/jwt";
+import { consumeOAuthIntent } from "@/lib/oauth-intent";
 
 function emailHashOf(email: string): string {
   return crypto.createHash("sha256").update(email.trim().toLowerCase()).digest("hex");
@@ -100,7 +101,7 @@ export const authOptions: NextAuthOptions = {
               crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expected))) {
             try {
               const payload = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8")) as {
-                userId: string; expires: number;
+                userId: string; expires: number; nonce?: string;
               };
               if (payload.userId && payload.expires > Date.now()) {
                 const request = new Request(process.env.NEXTAUTH_URL + "/api/auth/session", {
@@ -110,7 +111,7 @@ export const authOptions: NextAuthOptions = {
                   req: request as Parameters<typeof getToken>[0]["req"],
                   secret: process.env.NEXTAUTH_SECRET,
                 });
-                if (activeToken?.id === payload.userId) linkingUserId = payload.userId;
+                if (activeToken?.id === payload.userId && await consumeOAuthIntent("link", payload.nonce)) linkingUserId = payload.userId;
               }
             } catch {
               // Invalid intent is never accepted as account-linking authorization.
@@ -160,11 +161,11 @@ export const authOptions: NextAuthOptions = {
               crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expected))) {
             try {
               const payload = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8")) as {
-                mode?: string; expires?: number;
+                mode?: string; expires?: number; nonce?: string;
               };
               if (payload.expires && payload.expires > Date.now() &&
                   (payload.mode === "login" || payload.mode === "signup")) {
-                mode = payload.mode;
+                if (await consumeOAuthIntent("mode", payload.nonce)) mode = payload.mode;
               }
             } catch {
               // Reject malformed intent.
@@ -187,17 +188,34 @@ export const authOptions: NextAuthOptions = {
 
         // LinkedIn-first signup: persist a real application user and profile.
         // Unique constraints on email and linkedinId protect concurrent signups.
-        appUser = await db.user.create({
-          data: {
-            email,
-            linkedinId,
-            linkedinName: user.name ?? null,
-            linkedinProfileUrl: (user as { linkedinProfileUrl?: string | null }).linkedinProfileUrl ?? null,
-            profile: {
-              create: { fullName: user.name?.trim() || email.split("@")[0] || email },
-            },
-          },
-        });
+        const fullName = user.name?.trim() || email.split("@")[0] || email;
+        try {
+          appUser = await db.$transaction(async tx => {
+            const newUser = await tx.user.create({
+              data: {
+                email, linkedinId, linkedinName: user.name ?? null,
+                linkedinProfileUrl: (user as { linkedinProfileUrl?: string | null }).linkedinProfileUrl ?? null,
+                profile: { create: { fullName, creditBalance: 50, creditsLifetime: 50 } },
+              },
+            });
+            await tx.creditTransaction.create({
+              data: {
+                userId: newUser.id, type: "TRIAL_GRANT", amount: 50,
+                balance: 50, description: "Free account starter credit grant",
+              },
+            });
+            const workspace = await tx.workspace.create({
+              data: { name: fullName + "'s Workspace", slug: newUser.id + "-workspace" },
+            });
+            await tx.workspaceMember.create({
+              data: { workspaceId: workspace.id, userId: newUser.id, role: "owner" },
+            });
+            return newUser;
+          });
+        } catch (error) {
+          console.error("LinkedIn signup provisioning failed", error);
+          return "/register?error=ProvisioningFailed";
+        }
       }
 
       // NextAuth's provider ID is not the application's Prisma user ID.
@@ -220,7 +238,7 @@ export const authOptions: NextAuthOptions = {
       if (token.id) {
         const current = await db.user.findUnique({
           where: { id: token.id as string },
-          select: { email: true, role: true, identityLockedAt: true, linkedinId: true },
+          select: { email: true, role: true, identityLockedAt: true, linkedinId: true, passwordHash: true },
         });
         if (!current) { token.id = ""; return token; }
         // End existing sessions of banned users on their next request.
@@ -229,6 +247,12 @@ export const authOptions: NextAuthOptions = {
           select: { id: true },
         });
         if (blocked) { token.id = ""; token.role = "USER"; return token; }
+        const passwordFingerprint = crypto.createHash("sha256").update(current.passwordHash ?? "").digest("hex");
+        if (!user && token.passwordFingerprint !== passwordFingerprint) {
+          token.id = "";
+          return token;
+        }
+        token.passwordFingerprint = passwordFingerprint;
         token.role = current.role;
         token.identityLockedAt = current.identityLockedAt?.toISOString() ?? null;
         token.linkedinId = current.linkedinId;
