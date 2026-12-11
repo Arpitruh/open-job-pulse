@@ -17,6 +17,7 @@
     "db:migrate:prod": "cd packages/db && npx prisma migrate deploy",
     "db:studio": "cd packages/db && npx prisma studio",
     "db:seed": "cd packages/db && npx ts-node prisma/seed.ts",
+    "jobs:rematch": "node scripts/rematch-all.js",
     "format": "prettier --write \"**/*.{ts,tsx,json,md}\""
   },
   "devDependencies": {

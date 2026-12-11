@@ -335,6 +335,7 @@ model JobListing {
   @@index([companyName])
   @@index([discoveredAt])
   @@index([isFlagged])
+  @@index([applyUrl])  // scraper de-duplication lookups
   @@map("job_listings")
 }
 
