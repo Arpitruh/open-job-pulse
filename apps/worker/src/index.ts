@@ -7,6 +7,7 @@ import "./email/digest";
 import { bot } from "./telegram/bot";
 import { redisConnection, ingestionQueue, matchingQueue, dispatchQueue, aiQueue, schedulerQueue } from "@ojp/queue";
 import { db } from "@ojp/db";
+import { closeRealtime } from "./realtime";
 
 // A short-lived Redis heartbeat lets administrators distinguish an online worker
 // from a healthy web deployment. No public endpoint or user data is involved.
@@ -70,6 +71,7 @@ async function shutdown() {
     if (result.status === "rejected") console.error("[Worker] Shutdown error:", result.reason);
   }
   try { await redisConnection.del(HEARTBEAT_KEY); } catch {}
+  closeRealtime();
   redisConnection.disconnect();
   console.log("[Worker] Shutdown complete");
 }

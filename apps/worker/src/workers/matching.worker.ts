@@ -4,28 +4,63 @@ import { db } from "@ojp/db";
 import type { MatchJobsJob, RefreshProfileJob } from "@ojp/queue";
 import { ensureListingVector, refreshProfileVector } from "../embeddings";
 import { scoreListing, type Listing, type MatchResult, type Profile } from "../matching/scoring";
+import { similaritiesForListing, similaritiesForProfile } from "../matching/similarity";
+import { notifyUser } from "../realtime";
 
 // How far back a profile refresh looks for existing listings, and how many.
 const REFRESH_LOOKBACK_DAYS = Number(process.env.MATCH_REFRESH_LOOKBACK_DAYS ?? 30);
 const REFRESH_MAX_LISTINGS = Number(process.env.MATCH_REFRESH_MAX_LISTINGS ?? 500);
 
+// Fields the board needs to render a card (mirrors the kanban page query).
+const boardListingSelect = {
+  companyName: true, jobTitle: true, workMode: true, baseSalaryMin: true, baseSalaryMax: true,
+  currency: true, applyUrl: true, sourcePortal: true, postedAt: true, descriptionRaw: true,
+} as const;
+
+const listingSelect = {
+  id: true, jobTitle: true, companyName: true, descriptionRaw: true, workMode: true, baseSalaryMax: true,
+} as const;
+
+const profileSelect = {
+  userId: true, minimumSalary: true, preferredMode: true, excludedTerms: true,
+  targetTitles: true, parsedSkills: true, embeddingEngine: true,
+  telegramChatId: true, emailDigest: true,
+} as const;
+
+type MatchProfile = Profile & { telegramChatId: string | null; emailDigest: string };
+
+// Free accounts have no subscription record; paid ones must be active or trialing.
+const eligibleUser = {
+  OR: [
+    { subscription: null },
+    { subscription: { status: { in: ["TRIALING", "ACTIVE"] as Array<"TRIALING" | "ACTIVE"> } } },
+  ],
+};
+
+/** userId → workspaceId (oldest membership), loaded in one query. */
+async function workspaceByUser(where: object): Promise<Map<string, string>> {
+  const rows = await db.workspaceMember.findMany({
+    where,
+    select: { userId: true, workspaceId: true },
+    orderBy: { joinedAt: "asc" },
+  });
+  const map = new Map<string, string>();
+  for (const row of rows) if (!map.has(row.userId)) map.set(row.userId, row.workspaceId);
+  return map;
+}
+
 async function createMatch(
   listing: Listing,
-  profile: Profile,
+  profile: MatchProfile,
+  workspaceId: string,
   result: MatchResult,
   options: { notifyInstantly: boolean }
 ): Promise<boolean> {
-  const workspace = await db.workspaceMember.findFirst({
-    where: { userId: profile.userId },
-    select: { workspaceId: true },
-  });
-  if (!workspace) return false;
-
   let match;
   try {
     match = await db.jobMatch.create({
       data: {
-        workspaceId: workspace.workspaceId,
+        workspaceId,
         userId: profile.userId,
         jobListingId: listing.id,
         similarityScore: result.similarityScore,
@@ -38,6 +73,10 @@ async function createMatch(
           },
         },
       },
+      include: {
+        jobListing: { select: boardListingSelect },
+        activityLog: { orderBy: { createdAt: "desc" }, take: 10 },
+      },
     });
   } catch (error: any) {
     // A listing job and a profile refresh can race to create the same match.
@@ -45,22 +84,20 @@ async function createMatch(
     throw error;
   }
 
+  // Show the new card on any open board without a reload.
+  await notifyUser(profile.userId, "match_created", { ...match, coverLetters: [] });
+
   if (!options.notifyInstantly) return true;
 
-  const prefs = await db.userProfile.findUnique({
-    where: { userId: profile.userId },
-    select: { telegramChatId: true, emailDigest: true },
-  });
-
-  if (prefs?.telegramChatId) {
+  if (profile.telegramChatId) {
     await dispatchQueue.add(
       "send-telegram",
-      { userId: profile.userId, jobMatchId: match.id, chatId: prefs.telegramChatId },
+      { userId: profile.userId, jobMatchId: match.id, chatId: profile.telegramChatId },
       { jobId: `telegram-${match.id}`, attempts: 3 },
     );
   }
 
-  if (prefs?.emailDigest === "instant") {
+  if (profile.emailDigest === "instant") {
     await dispatchQueue.add(
       "send-email-digest",
       { userId: profile.userId, digestType: "instant" },
@@ -70,24 +107,9 @@ async function createMatch(
   return true;
 }
 
-const listingSelect = {
-  id: true, jobTitle: true, companyName: true, descriptionRaw: true, workMode: true, baseSalaryMax: true,
-} as const;
-
-const profileSelect = {
-  userId: true, minimumSalary: true, preferredMode: true, excludedTerms: true,
-  targetTitles: true, parsedSkills: true, embeddingEngine: true,
-} as const;
-
-// Free accounts have no subscription record; paid ones must be active or trialing.
-const eligibleUser = {
-  OR: [
-    { subscription: null },
-    { subscription: { status: { in: ["TRIALING", "ACTIVE"] as Array<"TRIALING" | "ACTIVE"> } } },
-  ],
-};
-
 // ── New listing → match against every eligible profile ────────────────────────
+// A fixed number of queries per listing however many users there are: profiles,
+// existing matches, workspaces, and one vector query for all similarities.
 async function matchListing({ jobListingId }: MatchJobsJob) {
   const listing = await db.jobListing.findUnique({
     where: { id: jobListingId },
@@ -97,32 +119,38 @@ async function matchListing({ jobListingId }: MatchJobsJob) {
 
   await ensureListingVector(listing.id);
 
-  const profiles = await db.userProfile.findMany({ where: { user: eligibleUser }, select: profileSelect });
-  const alreadyMatched = new Set(
-    (await db.jobMatch.findMany({ where: { jobListingId }, select: { userId: true } })).map((m) => m.userId)
-  );
+  const [profiles, existing, workspaces, similarities] = await Promise.all([
+    db.userProfile.findMany({ where: { user: eligibleUser }, select: profileSelect }),
+    db.jobMatch.findMany({ where: { jobListingId }, select: { userId: true } }),
+    workspaceByUser({ user: eligibleUser }),
+    similaritiesForListing(listing.id),
+  ]);
+  const alreadyMatched = new Set(existing.map((m) => m.userId));
 
   let created = 0;
   for (const profile of profiles) {
     if (alreadyMatched.has(profile.userId)) continue;
-    const result = await scoreListing(listing, profile);
-    if (result && (await createMatch(listing, profile, result, { notifyInstantly: true }))) created++;
+    const workspaceId = workspaces.get(profile.userId);
+    if (!workspaceId) continue;
+    const result = scoreListing(listing, profile, similarities.get(profile.userId) ?? null);
+    if (result && (await createMatch(listing, profile, workspaceId, result, { notifyInstantly: true }))) created++;
   }
 
-  console.log(`[Matching] ${listing.jobTitle} @ ${listing.companyName}: ${created} matches`);
+  console.log(
+    `[Matching] ${listing.jobTitle} @ ${listing.companyName}: ${created} matches from ${profiles.length} profiles`
+  );
 }
 
 // ── Profile changed → re-embed and match against recent listings ──────────────
 async function refreshProfile({ userId }: RefreshProfileJob) {
-  const profile = await db.userProfile.findFirst({
-    where: { userId, user: eligibleUser },
-    select: profileSelect,
-  });
-  if (!profile) return;
+  const eligible = await db.userProfile.count({ where: { userId, user: eligibleUser } });
+  if (!eligible) return;
 
   const hasVector = await refreshProfileVector(userId);
-  // Re-read: refreshProfileVector records which engine produced the vector.
-  const current = await db.userProfile.findUniqueOrThrow({ where: { userId }, select: profileSelect });
+  // Read after refreshProfileVector, which records the engine it used.
+  const profile = await db.userProfile.findUniqueOrThrow({ where: { userId }, select: profileSelect });
+  const workspaceId = (await workspaceByUser({ userId })).get(userId);
+  if (!workspaceId) return;
 
   const since = new Date(Date.now() - REFRESH_LOOKBACK_DAYS * 86_400_000);
   const listings = await db.jobListing.findMany({
@@ -132,13 +160,18 @@ async function refreshProfile({ userId }: RefreshProfileJob) {
     select: listingSelect,
   });
 
+  // Listings ingested before embeddings existed get a vector now.
+  if (hasVector) for (const listing of listings) await ensureListingVector(listing.id);
+  const similarities = hasVector
+    ? await similaritiesForProfile(userId, listings.map((l) => l.id))
+    : new Map<string, number>();
+
   let created = 0;
   for (const listing of listings) {
-    if (hasVector) await ensureListingVector(listing.id);
-    const result = await scoreListing(listing, current);
+    const result = scoreListing(listing, profile, similarities.get(listing.id) ?? null);
     // Backfilled matches go to the board and digests, not one Telegram
     // message per listing.
-    if (result && (await createMatch(listing, current, result, { notifyInstantly: false }))) created++;
+    if (result && (await createMatch(listing, profile, workspaceId, result, { notifyInstantly: false }))) created++;
   }
 
   console.log(

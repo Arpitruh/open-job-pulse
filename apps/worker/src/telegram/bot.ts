@@ -1,13 +1,8 @@
 import { Telegraf, Markup } from "telegraf";
 import { db } from "@ojp/db";
-import { Redis } from "ioredis";
+import { notifyUser } from "../realtime";
 
 const bot = new Telegraf(process.env.TELEGRAM_BOT_TOKEN ?? "placeholder");
-
-const publisher = new Redis(process.env.REDIS_URL!, {
-  maxRetriesPerRequest: null,
-  enableReadyCheck: false,
-});
 
 // ── Format match message ──────────────────────────────────────────────────────
 export function formatMatchMessage(match: any): string {
@@ -114,17 +109,11 @@ bot.action(/^(apply|archive|reject):(.+)$/, async (ctx) => {
       select: { userId: true },
     });
 
-    await publisher.publish(
-      `sse:${match.userId}`,
-      JSON.stringify({
-        event: "match_status_updated",
-        data: {
-          matchId,
-          status: newStatus,
-          updatedAt: new Date().toISOString(),
-        },
-      })
-    );
+    await notifyUser(match.userId, "match_status_updated", {
+      matchId,
+      status: newStatus,
+      updatedAt: new Date().toISOString(),
+    });
 
     const labels: Record<string, string> = {
       APPLIED: "✅ Marked as Applied",
@@ -163,4 +152,4 @@ bot.help((ctx) => {
   );
 });
 
-export { bot };
+export { bot };

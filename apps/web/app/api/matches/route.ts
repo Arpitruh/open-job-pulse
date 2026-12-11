@@ -5,8 +5,11 @@ import { db } from "@ojp/db";
 import { z } from "zod";
 import { Redis } from "ioredis";
 
+// lazyConnect: no connection until the first command, so importing this
+// module during `next build` does not try to reach Redis.
 const redis = new Redis(process.env.REDIS_URL!, {
   maxRetriesPerRequest: 3,
+  lazyConnect: true,
 });
 
 const UpdateSchema = z.object({
@@ -175,4 +178,4 @@ export async function GET(req: NextRequest) {
   });
 
   return NextResponse.json({ matches });
-}
+}

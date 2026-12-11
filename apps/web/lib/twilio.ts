@@ -6,8 +6,11 @@ const client = twilio(
   process.env.TWILIO_AUTH_TOKEN!
 );
 
+// lazyConnect: no connection until the first command, so importing this
+// module during `next build` does not try to reach Redis.
 const redis = new Redis(process.env.REDIS_URL!, {
   maxRetriesPerRequest: 3,
+  lazyConnect: true,
 });
 
 const SERVICE_SID = process.env.TWILIO_VERIFY_SERVICE_SID!;
@@ -84,4 +87,4 @@ export function normalizePhone(phone: string): string {
   const cleaned = phone.replace(/[^\d+]/g, "");
   if (!cleaned.startsWith("+")) return `+${cleaned}`;
   return cleaned;
-}
+}

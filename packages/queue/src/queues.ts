@@ -1,13 +1,37 @@
-import { Queue } from "bullmq";
+import { Queue, type QueueOptions } from "bullmq";
 import { Redis } from "ioredis";
 
-const connection = new Redis(process.env.REDIS_URL!, {
+// Nothing here touches Redis until it is used. Importing @ojp/queue used to
+// open a connection immediately, so `next build` (which imports API routes)
+// and any process without Redis spammed connection errors. ioredis waits for
+// the first command with lazyConnect, and each BullMQ Queue — which connects
+// as soon as it is constructed — is created on first use.
+
+const connection = new Redis(process.env.REDIS_URL ?? "redis://localhost:6379", {
   maxRetriesPerRequest: null,
   enableReadyCheck: false,
+  lazyConnect: true,
 });
 
-export const ingestionQueue = new Queue("ingestion", {
-  connection,
+function lazyQueue(name: string, options: Omit<QueueOptions, "connection">): Queue {
+  let queue: Queue | undefined;
+  const instance = () => (queue ??= new Queue(name, { ...options, connection }));
+  return new Proxy({} as Queue, {
+    get(_target, prop) {
+      const q = instance();
+      const value = Reflect.get(q, prop, q);
+      return typeof value === "function" ? value.bind(q) : value;
+    },
+    set(_target, prop, value) {
+      return Reflect.set(instance(), prop, value);
+    },
+    has(_target, prop) {
+      return prop in instance();
+    },
+  });
+}
+
+export const ingestionQueue = lazyQueue("ingestion", {
   defaultJobOptions: {
     attempts: 3,
     backoff: { type: "exponential", delay: 5000 },
@@ -16,8 +40,7 @@ export const ingestionQueue = new Queue("ingestion", {
   },
 });
 
-export const matchingQueue = new Queue("matching", {
-  connection,
+export const matchingQueue = lazyQueue("matching", {
   defaultJobOptions: {
     attempts: 3,
     backoff: { type: "exponential", delay: 2000 },
@@ -26,8 +49,7 @@ export const matchingQueue = new Queue("matching", {
   },
 });
 
-export const dispatchQueue = new Queue("dispatch", {
-  connection,
+export const dispatchQueue = lazyQueue("dispatch", {
   defaultJobOptions: {
     attempts: 5,
     backoff: { type: "exponential", delay: 3000 },
@@ -36,8 +58,7 @@ export const dispatchQueue = new Queue("dispatch", {
   },
 });
 
-export const aiQueue = new Queue("ai", {
-  connection,
+export const aiQueue = lazyQueue("ai", {
   defaultJobOptions: {
     attempts: 2,
     backoff: { type: "fixed", delay: 10000 },
@@ -46,8 +67,7 @@ export const aiQueue = new Queue("ai", {
   },
 });
 
-export const schedulerQueue = new Queue("scheduler", {
-  connection,
+export const schedulerQueue = lazyQueue("scheduler", {
   defaultJobOptions: {
     attempts: 1,
     removeOnComplete: 50,

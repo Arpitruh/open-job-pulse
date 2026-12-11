@@ -109,10 +109,15 @@ export function useKanban(initialMatches: JobMatch[]) {
     );
   }, []);
 
+  // Called by SSE when the worker creates a match: add the card once.
+  const addMatch = useCallback((match: JobMatch) => {
+    setMatches((prev) => (prev.some((m) => m.id === match.id) ? prev : [match, ...prev]));
+  }, []);
+
   const getColumn = useCallback(
     (status: MatchStatus) => matches.filter((m) => m.status === status),
     [matches]
   );
 
-  return { matches, loading, updateStatus, updateNotes, syncStatus, getColumn };
-}
+  return { matches, loading, updateStatus, updateNotes, syncStatus, addMatch, getColumn };
+}

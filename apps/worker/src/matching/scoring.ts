@@ -1,9 +1,9 @@
-import { db, type JobListing, type UserProfile } from "@ojp/db";
+import type { JobListing, UserProfile } from "@ojp/db";
 import { containsTerm, matchesSkill } from "@ojp/ai";
 
 // Pure scoring for one listing against one profile: hard filters, target
 // titles, then semantic similarity (or keyword overlap without vectors).
-// Kept apart from the BullMQ worker so it can be used and tested without Redis.
+// No database or Redis access, so it can be batched and tested in isolation.
 
 // Minimum score for a match. Semantic (cosine) scores and keyword-overlap
 // scores live on different scales: unrelated MiniLM pairs still score ~0.1.
@@ -59,32 +59,13 @@ function matchedTargetTitles(jobTitle: string, targetTitles: string[]): string[]
   return matched;
 }
 
-// ── Stage 2: semantic similarity ──────────────────────────────────────────────
-async function semanticSimilarity(profile: Profile, listingId: string): Promise<number | null> {
-  try {
-    const rows = profile.embeddingEngine === "LOCAL_MINILM"
-      ? await db.$queryRaw<Array<{ similarity: number | null }>>`
-          SELECT 1 - (p."profileVector384" <=> j."listingVector384") AS similarity
-          FROM user_profiles p CROSS JOIN job_listings j
-          WHERE p."userId" = ${profile.userId} AND j.id = ${listingId}
-            AND p."profileVector384" IS NOT NULL
-            AND j."listingVector384" IS NOT NULL`
-      : await db.$queryRaw<Array<{ similarity: number | null }>>`
-          SELECT 1 - (p."profileVector1536" <=> j."listingVector1536") AS similarity
-          FROM user_profiles p CROSS JOIN job_listings j
-          WHERE p."userId" = ${profile.userId} AND j.id = ${listingId}
-            AND p."profileVector1536" IS NOT NULL
-            AND j."listingVector1536" IS NOT NULL`;
-    const value = rows[0]?.similarity;
-    return value != null && Number.isFinite(Number(value)) ? Number(value) : null;
-  } catch (error) {
-    console.warn(`[Matching] Vector lookup unavailable for ${profile.userId}:`, error);
-    return null;
-  }
-}
-
-/** Score one listing for one profile, or null if it should not be a match. */
-export async function scoreListing(listing: Listing, profile: Profile): Promise<MatchResult | null> {
+/**
+ * Score one listing for one profile, or null if it should not be a match.
+ * `semantic` is the cosine similarity of the two vectors, or null when either
+ * side has no vector (keyword overlap is used instead). Pure: no I/O, so the
+ * caller can fetch every similarity for a job in one query.
+ */
+export function scoreListing(listing: Listing, profile: Profile, semantic: number | null): MatchResult | null {
   const penalised = hardFilterFailures(listing, profile);
   if (penalised.length) return null;
 
@@ -96,7 +77,6 @@ export async function scoreListing(listing: Listing, profile: Profile): Promise<
   const skills = profile.parsedSkills ?? [];
   const matchedSkills = skills.filter((skill) => matchesSkill(text, skill));
 
-  const semantic = await semanticSimilarity(profile, listing.id);
   let base: number;
   let method: "semantic" | "keyword";
   if (semantic !== null) {

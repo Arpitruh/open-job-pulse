@@ -24,7 +24,7 @@ interface Props {
 }
 
 export default function Board({ initialMatches, hasAiKey, creditBalance }: Props) {
-  const { matches, loading, updateStatus, updateNotes, syncStatus, getColumn } =
+  const { matches, loading, updateStatus, updateNotes, syncStatus, addMatch, getColumn } =
     useKanban(initialMatches);
 
   const [selectedMatch, setSelectedMatch] = useState<JobMatch | null>(null);
@@ -42,6 +42,8 @@ export default function Board({ initialMatches, hasAiKey, creditBalance }: Props
       },
       [syncStatus]
     ),
+    // New matches from the worker appear without a reload
+    match_created: useCallback((match: JobMatch) => addMatch(match), [addMatch]),
   });
 
   function onDragEnd(result: DropResult) {
@@ -124,4 +126,4 @@ export default function Board({ initialMatches, hasAiKey, creditBalance }: Props
       )}
     </div>
   );
-}
+}

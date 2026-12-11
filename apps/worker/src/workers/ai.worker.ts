@@ -7,19 +7,7 @@ import {
   buildResumeOptimizerPrompt,
   buildSkillsGapPrompt,
 } from "@ojp/ai";
-import { Redis } from "ioredis";
-
-const publisher = new Redis(process.env.REDIS_URL!, {
-  maxRetriesPerRequest: null,
-  enableReadyCheck: false,
-});
-
-async function notifyUser(userId: string, event: string, data: object) {
-  await publisher.publish(
-    `sse:${userId}`,
-    JSON.stringify({ event, data })
-  );
-}
+import { notifyUser } from "../realtime";
 
 // ── Resume Optimization Handler ───────────────────────────────────────────────
 async function handleResumeOptimize(job: any) {
@@ -338,4 +326,4 @@ aiWorker.on("completed", (job) => {
 
 aiWorker.on("failed", (job, err) => {
   console.error(`[AI Worker] ✗ ${job?.name} failed:`, err.message);
-});
+});

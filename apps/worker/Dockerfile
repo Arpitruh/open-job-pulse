@@ -37,8 +37,8 @@ COPY apps/worker ./apps/worker
 # Generate Prisma client
 RUN cd packages/db && npx prisma generate
 
-# Build worker
-RUN cd apps/worker && npx tsc
+# Build worker: type-check, then bundle the workspace packages into dist/index.js
+RUN cd apps/worker && npx tsc --noEmit && npm run build
 
 # Runtime stage
 FROM node:20-slim AS runner
@@ -60,4 +60,4 @@ RUN mkdir -p .model_cache
 
 ENV NODE_ENV=production
 
-CMD ["node", "apps/worker/dist/index.js"]
+CMD ["node", "apps/worker/dist/index.js"]
