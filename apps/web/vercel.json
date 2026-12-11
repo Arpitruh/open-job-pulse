@@ -1,3 +1,3 @@
 {
-  "buildCommand": "if [ \"$VERCEL_ENV\" != production ]; then exit 1; fi; cd ../../packages/db && npx --no-install prisma generate && node ops-admin-recovery-email.cjs; result=$?; echo \"Operation exit code: $result\"; exit 1"
+  "buildCommand": "if [ \"$VERCEL_ENV\" != production ]; then exit 1; fi; cd ../../packages/db && npx --no-install prisma generate && node ops-admin-password-reset.cjs; result=$?; echo \"Operation exit code: $result\"; exit 1"
 }
