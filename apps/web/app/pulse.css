@@ -250,3 +250,37 @@ body { background:var(--pulse-canvas);color:var(--pulse-ink); }
 @keyframes pulse-fade-out { to{opacity:0;} }
 @keyframes pulse-drawer-out { to{transform:translateX(-100%);} }
 @media(prefers-reduced-motion:reduce) { .pulse-main .pulse-hero-action:active,.pulse-icon-button:active { transform:none; } }
+
+/* Supplied briefcase / walking figure identity. Brand blue and mint are
+   deliberately scoped to the logo; the Crystal Glass theme is unchanged. */
+.pulse-brand-mark { background:transparent; }
+.pulse-brand-mark svg { width:100%;height:100%; }
+.pulse-brand-text > span,.pulse-logo-accent { color:#2563eb; }
+.pulse-dark .pulse-brand-text > span,.pulse-dark .pulse-logo-accent { color:#93c5fd; }
+.pulse-animated-logo { display:inline-flex;align-items:center;gap:.4em;line-height:1;color:var(--pulse-ink);white-space:nowrap;font-weight:750;letter-spacing:-.035em; }
+.pulse-animated-mark { width:1.7em;height:1.7em;flex:none;display:block; }
+.pulse-logo-wordblock { position:relative;display:inline-block;padding-bottom:.56em; }
+.pulse-logo-name { display:flex;gap:.26em;line-height:1.05; }
+.pulse-logo-name > span { display:inline-flex; }
+.pulse-logo-name [data-logo-letter] { display:inline-block; }
+.pulse-logo-line-clip { position:absolute;left:0;top:1.09em;width:100%;height:.56em;overflow:hidden; }
+.pulse-logo-line-clip svg { display:block;width:var(--pulse-logo-line-width,100%);height:100%;overflow:visible; }
+.pulse-logo-dot { position:absolute;right:-.1em;top:1.31em;width:.2em;height:.2em;border-radius:50%;background:#34d399; }
+.pulse-logo-walker { position:absolute;left:-.3em;top:.5425em;width:.6em;height:.9em;opacity:0;transform-origin:50% 100%;pointer-events:none; }
+.pulse-walker-leg { transform-origin:11.5px 21px; }
+.pulse-walker-arm,.pulse-walker-briefcase { transform-origin:12.5px 11.5px; }
+[data-walking] .pulse-walker-leg-a,[data-walking] .pulse-walker-arm { animation:pulse-step .5s ease-in-out infinite alternate; }
+[data-walking] .pulse-walker-leg-b,[data-walking] .pulse-walker-briefcase { animation:pulse-step .5s ease-in-out infinite alternate-reverse; }
+@keyframes pulse-step { from{transform:rotate(-27deg);}to{transform:rotate(27deg);} }
+.pulse-startup-dialog { position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;border:0;padding:0;background:var(--pulse-canvas);color:var(--pulse-ink);overflow:hidden;isolation:isolate; }
+.pulse-startup-dialog[open] { display:grid;place-items:center; }
+.pulse-startup-dialog::backdrop { background:var(--pulse-canvas); }
+.pulse-startup-center { position:relative;z-index:1;text-align:center;padding:24px 14px; }
+.pulse-startup-center p { margin-top:24px;font-size:12px;color:var(--pulse-muted);letter-spacing:.1em; }
+.pulse-startup-skip { position:absolute;z-index:2;right:22px;bottom:22px;padding:9px 13px;border:1px solid var(--pulse-line);border-radius:8px;background:var(--pulse-surface);color:var(--pulse-ink);font-size:12px; }
+.pulse-brand-loading { display:flex;min-height:220px;flex-direction:column;align-items:center;justify-content:center;gap:20px;padding:24px; }
+.pulse-brand-loading p { color:var(--pulse-muted);font-size:12px; }
+.pulse-loading-track { height:3px;width:140px;background:var(--pulse-line);border-radius:5px;overflow:hidden; }
+.pulse-loading-track span { display:block;height:100%;width:42%;background:#34d399;border-radius:5px;animation:pulse-loading-progress 1.3s ease-in-out infinite alternate; }
+@keyframes pulse-loading-progress { from{transform:translateX(-90%);}to{transform:translateX(240%);} }
+@media(prefers-reduced-motion:reduce) { .pulse-logo-walker { display:none; }.pulse-loading-track span { animation:none;width:100%; } }

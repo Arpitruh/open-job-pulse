@@ -4,6 +4,7 @@ import { Toaster } from "sonner";
 import "./globals.css";
 import "./pulse.css";
 import { PulseMotionProvider } from "@/components/ui/PulseMotion";
+import StartupLogo from "@/components/ui/StartupLogo";
 import { CrystalThemeSync } from "@/components/ui/CrystalTheme";
 
 const inter = Inter({ subsets: ["latin"], display: "swap" });
@@ -23,7 +24,7 @@ export default function RootLayout({
     <html lang="en" suppressHydrationWarning>
       <body className={inter.className}>
         <CrystalThemeSync/>
-        <PulseMotionProvider>{children}</PulseMotionProvider>
+        <PulseMotionProvider>{children}<StartupLogo/></PulseMotionProvider>
         <Toaster position="top-right" richColors />
       </body>
     </html>
