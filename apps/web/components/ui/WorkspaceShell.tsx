@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { signOut } from "next-auth/react";
@@ -8,6 +8,7 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { LayoutDashboard, Search, Kanban, BrainCircuit, BarChart3, Settings, Shield, LogOut, ArrowLeft, Menu, X, PanelLeftClose, PanelLeftOpen, Users, Radio, FileText, Zap, ChevronRight, ArrowUpRight, Command, Moon, Sun, Bell, KeyRound, UserRound, CreditCard, ClipboardList } from "lucide-react";
 import PulseBrand from "./PulseBrand";
 import PulseColorField from "./PulseColorField";
+import { PulsePageMotion } from "./PulseMotion";
 
 const primary = [
   { href: "/dashboard", label: "Overview", icon: LayoutDashboard, group: "Workspace" },
@@ -47,7 +48,7 @@ function activeRoute(pathname: string, href: string) {
   return pathname === href || pathname.startsWith(href + "/");
 }
 
-export default function WorkspaceShell({ children, header, isAdmin, adminMode = false, name }: { children: ReactNode; header?: ReactNode; isAdmin: boolean; adminMode?: boolean; name: string }) {
+export default function WorkspaceShell({ children, header, isAdmin, adminMode = false, name }: { children: React.ReactNode; header?: React.ReactNode; isAdmin: boolean; adminMode?: boolean; name: string }) {
   const pathname = usePathname();
   const router = useRouter();
   const compact = usePreference("pulse-sidebar-compact");
@@ -104,11 +105,11 @@ export default function WorkspaceShell({ children, header, isAdmin, adminMode = 
         <button className="pulse-icon-button" title={dark ? "Light appearance" : "Dark appearance"} aria-label={dark ? "Switch to light appearance" : "Switch to dark appearance"} onClick={() => writePref("pulse-dark", !dark)}>{dark ? <Sun size={18}/> : <Moon size={18}/>}</button>
       </div>
       {pathname.startsWith("/settings") && <nav aria-label="Settings navigation" className="pulse-settings-tabs">{settings.map(item => <Link key={item.href} href={item.href} aria-current={pathname === item.href ? "page" : undefined} className={pathname === item.href ? "is-active" : ""}><item.icon size={15}/>{item.label}</Link>)}</nav>}
-      <main className="pulse-main" id="pulse-main" tabIndex={-1}>{children}</main>
+      <main className="pulse-main" id="pulse-main" tabIndex={-1}><PulsePageMotion key={pathname} className="pulse-page-motion">{children}</PulsePageMotion></main>
     </div>
     <Dialog.Root open={palette} onOpenChange={setPalette}><Dialog.Portal><Dialog.Overlay className="pulse-overlay"/><Dialog.Content className={`pulse-command ${dark ? "pulse-command-dark" : ""}`}>
       <Dialog.Title className="sr-only">Quick navigation</Dialog.Title><Dialog.Description className="sr-only">Search pages and settings. Press Escape to close.</Dialog.Description>
-      <form className="pulse-command-input" onSubmit={event => { event.preventDefault(); if (results.length) navigate(results[0].href); }}><Search size={21}/><input autoFocus aria-label="Search pages" placeholder="Search pages, settings, actions…" value={query} onChange={event => setQuery(event.target.value)}/><Dialog.Close asChild><button type="button" className="pulse-icon-button" aria-label="Close search"><X size={18}/></button></Dialog.Close></form>
+      <form className="pulse-command-input" onSubmit={event => { event.preventDefault(); const first = results[0]; if (first) navigate(first.href); }}><Search size={21}/><input autoFocus aria-label="Search pages" placeholder="Search pages, settings, actions…" value={query} onChange={event => setQuery(event.target.value)}/><Dialog.Close asChild><button type="button" className="pulse-icon-button" aria-label="Close search"><X size={18}/></button></Dialog.Close></form>
       <div className="pulse-command-results">{results.length ? results.map(item => <button key={item.href} onClick={() => navigate(item.href)}><item.icon size={18}/><span>{item.label}<small>{item.group}</small></span><ArrowUpRight size={15}/></button>) : <p>No matching pages.</p>}</div>
       <footer><span><Command size={13}/> K to open</span><span>Enter to open first result · Esc to close</span></footer>
     </Dialog.Content></Dialog.Portal></Dialog.Root>

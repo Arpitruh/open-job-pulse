@@ -3,6 +3,7 @@ import { Inter } from "next/font/google";
 import { Toaster } from "sonner";
 import "./globals.css";
 import "./pulse.css";
+import { PulseMotionProvider } from "@/components/ui/PulseMotion";
 import { CrystalThemeSync } from "@/components/ui/CrystalTheme";
 
 const inter = Inter({ subsets: ["latin"], display: "swap" });
@@ -22,7 +23,7 @@ export default function RootLayout({
     <html lang="en" suppressHydrationWarning>
       <body className={inter.className}>
         <CrystalThemeSync/>
-        {children}
+        <PulseMotionProvider>{children}</PulseMotionProvider>
         <Toaster position="top-right" richColors />
       </body>
     </html>

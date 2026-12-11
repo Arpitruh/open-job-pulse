@@ -233,3 +233,20 @@ body { background:var(--pulse-canvas);color:var(--pulse-ink); }
 @media(max-width:640px) { .pulse-workspace{padding:5px;}.pulse-workspace-body{gap:6px;}.pulse-topbar{gap:6px;padding:8px;}.pulse-main{padding:12px 8px 20px;}.pulse-hero{padding:20px;min-height:0;gap:12px;}.pulse-hero .pulse-depth-art{width:28%;}.pulse-hero h1{font-size:25px;}.pulse-auth-form{padding:23px;}.pulse-auth-scene{padding:55px 12px 18px;}.pulse-auth-theme{top:12px;right:12px;} }
 @media(max-width:390px) { .pulse-hero .pulse-depth-art{display:none;} }
 @media(prefers-contrast:more) { :root,.pulse-dark { --pulse-glass:var(--pulse-surface);--pulse-edge:var(--pulse-line);--pulse-edge-secondary:var(--pulse-line); } }
+
+/* Motion choreography: static architecture, purposeful responsive feedback. */
+.pulse-page-motion { min-height:100%; }
+.pulse-command[data-state="open"] { animation:pulse-command-in .20s cubic-bezier(.22,1,.36,1) both; }
+.pulse-command[data-state="closed"] { animation:pulse-command-out .12s ease-in both; }
+.pulse-overlay[data-state="closed"] { animation:pulse-fade-out .12s ease both; }
+.pulse-mobile-drawer[data-state="closed"] { animation:pulse-drawer-out .15s ease-in both; }
+.pulse-detail-panel { animation:pulse-panel-in .24s cubic-bezier(.22,1,.36,1) both; }
+.pulse-main .pulse-hero-action,.pulse-nav-link,.pulse-icon-button { transition:background-color .16s ease,border-color .16s ease,color .16s ease,box-shadow .16s ease; }
+.pulse-main .pulse-hero-action:active,.pulse-icon-button:active { transform:scale(.98); }
+.pulse-main [role="meter"] > div { transition:width .4s cubic-bezier(.22,1,.36,1); }
+@keyframes pulse-command-in { from{opacity:0;transform:translate(-50%,-6px) scale(.985);}to{opacity:1;transform:translate(-50%,0) scale(1);} }
+@keyframes pulse-command-out { from{opacity:1;transform:translate(-50%,0) scale(1);}to{opacity:0;transform:translate(-50%,-4px) scale(.99);} }
+@keyframes pulse-panel-in { from{transform:translateX(16px);opacity:.8;}to{transform:translateX(0);opacity:1;} }
+@keyframes pulse-fade-out { to{opacity:0;} }
+@keyframes pulse-drawer-out { to{transform:translateX(-100%);} }
+@media(prefers-reduced-motion:reduce) { .pulse-main .pulse-hero-action:active,.pulse-icon-button:active { transform:none; } }
