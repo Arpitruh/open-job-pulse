@@ -284,3 +284,7 @@ body { background:var(--pulse-canvas);color:var(--pulse-ink); }
 .pulse-loading-track span { display:block;height:100%;width:42%;background:#34d399;border-radius:5px;animation:pulse-loading-progress 1.3s ease-in-out infinite alternate; }
 @keyframes pulse-loading-progress { from{transform:translateX(-90%);}to{transform:translateX(240%);} }
 @media(prefers-reduced-motion:reduce) { .pulse-logo-walker { display:none; }.pulse-loading-track span { animation:none;width:100%; } }
+
+/* Startup is visible on server-rendered first paint, independent of session storage. */
+.pulse-startup-dialog[open] { z-index:9999; }
+@media(prefers-reduced-motion:reduce) { .pulse-startup-dialog[open] { display:none; } }

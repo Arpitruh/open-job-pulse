@@ -30,7 +30,7 @@ export function AnimatedLogo({ size = 48, duration = 3.8, animate = true, onComp
     let cleanup: (() => void) | undefined;
     const finish = () => { if (!cancelled && !finished) { finished = true; completeRef.current?.(); } };
     const safety = window.setTimeout(finish, (duration + 1.5) * 1000);
-    void Promise.all([import("gsap"), document.fonts.ready]).then(([{ gsap }]) => {
+    void Promise.all([import("gsap"), Promise.race([document.fonts.ready, new Promise<void>(resolve => window.setTimeout(resolve, 650))])]).then(([{ gsap }]) => {
       if (cancelled || finished || !root.isConnected) return;
       const name = root.querySelector<HTMLElement>("[data-logo-name]");
       const pulse = root.querySelector<HTMLElement>("[data-logo-word-pulse]");
@@ -47,6 +47,7 @@ export function AnimatedLogo({ size = 48, duration = 3.8, animate = true, onComp
       if (!width || !fs) { finish(); return; }
       const centre = (el: Element) => { const r = el.getBoundingClientRect(); return r.left - bounds.left + r.width / 2; };
       const spike = centre(pulse), h = .56 * fs, base = .32 * fs;
+      const letterCentres = letters.map(centre);
       line.style.width = width + "px";
       line.setAttribute("viewBox", "0 0 " + width + " " + h);
       path.setAttribute("d", "M0 " + base + " H" + (spike-.3*fs) + " L" + (spike-.2*fs) + " " + (base-.14*fs) + " L" + (spike-.08*fs) + " " + (base+.18*fs) + " L" + (spike+.06*fs) + " " + (base-.28*fs) + " L" + (spike+.18*fs) + " " + base + " H" + width);
@@ -71,8 +72,8 @@ export function AnimatedLogo({ size = 48, duration = 3.8, animate = true, onComp
           gsap.set(clip,{width:x});
           gsap.set(walker,{x,y:jump});
         }},start);
-        letters.forEach(letter => {
-          const at = start + Math.max(0,Math.min(1,(centre(letter)-.15*fs)/width))*walkTime;
+        letters.forEach((letter, index) => {
+          const at = start + Math.max(0,Math.min(1,((letterCentres[index] ?? 0)-.15*fs)/width))*walkTime;
           timeline.to(letter,{opacity:1,y:0,rotation:0,duration:Math.min(.28,duration*.1),ease:"back.out(1.7)"},at);
         });
         timeline.call(()=>walker.removeAttribute("data-walking"),[],start+walkTime);
