@@ -106,7 +106,7 @@ export async function POST(req: NextRequest) {
   // ── Stream response ───────────────────────────────────────────────────────
   const encoder = new TextEncoder();
   let fullContent = "";
-  let tokensUsed = 0;
+  const tokensUsed = 0;
 
   const stream = new ReadableStream({
     async start(controller) {
@@ -190,4 +190,4 @@ export async function POST(req: NextRequest) {
       Connection: "keep-alive",
     },
   });
-}
+}

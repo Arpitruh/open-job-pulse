@@ -62,7 +62,7 @@ export function htmlToText(html: string | null | undefined): string {
     .replace(/<[^>]+>/g, " ");
 
   return decodeEntities(text)
-    .replace(/[ \t\f\v ]+/g, " ")
+    .replace(/[ \t\f\v\u00a0]+/g, " ")
     .replace(/ *\n */g, "\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
@@ -89,7 +89,7 @@ function finish(min: number, max: number | undefined, currency: string): SalaryR
 /** Parse a yearly salary range from free text. Returns {} when nothing credible is found. */
 export function parseSalary(text: string): SalaryRange {
   if (!text) return {};
-  const t = text.replace(/ /g, " ");
+  const t = text.replace(/\u00a0/g, " ");
 
   // ── India: "12-18 LPA", "₹12 – 18 Lakhs", "Rs. 8 to 10 lakh per annum"
   let m = t.match(new RegExp(String.raw`(?:₹|INR|Rs\.?)?\s*${NUM}${SEP}(?:₹|INR|Rs\.?)?\s*${NUM}\s*(?:LPA|lakhs?|lacs?)\b`, "i"));

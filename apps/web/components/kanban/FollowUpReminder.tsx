@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { format } from "date-fns";
 import { toast } from "sonner";
 import { BellRing, Loader2 } from "lucide-react";
@@ -20,15 +20,12 @@ function toLocalInput(iso: string | null): string {
   return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 }
 
+// Form state comes from props once; the parent remounts this component (via
+// `key`) when the job or its saved reminder changes.
 export default function FollowUpReminder({ matchId, followUpAt, followUpNote, followUpSentAt, onSaved }: Props) {
   const [when, setWhen] = useState(toLocalInput(followUpAt));
   const [note, setNote] = useState(followUpNote ?? "");
   const [saving, setSaving] = useState(false);
-
-  useEffect(() => {
-    setWhen(toLocalInput(followUpAt));
-    setNote(followUpNote ?? "");
-  }, [matchId, followUpAt, followUpNote]);
 
   async function save(clear = false) {
     setSaving(true);

@@ -70,7 +70,7 @@ async function shutdown() {
   for (const result of [...results, ...queueResults]) {
     if (result.status === "rejected") console.error("[Worker] Shutdown error:", result.reason);
   }
-  try { await redisConnection.del(HEARTBEAT_KEY); } catch {}
+  try { await redisConnection.del(HEARTBEAT_KEY); } catch { /* heartbeat expires on its own */ }
   closeRealtime();
   redisConnection.disconnect();
   console.log("[Worker] Shutdown complete");

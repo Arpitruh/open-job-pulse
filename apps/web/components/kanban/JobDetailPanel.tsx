@@ -128,7 +128,9 @@ async function handleGenerateCoverLetter() {
                 streamRef.current += parsed.token;
                 setCoverLetter(streamRef.current);
               }
-            } catch {}
+            } catch {
+              // Ignore a malformed stream chunk; the next one may still parse.
+            }
           }
         }
       }
@@ -310,6 +312,7 @@ async function handleGenerateCoverLetter() {
               </div>
 
               <FollowUpReminder
+                key={`${match.id}:${match.followUpAt ?? ""}:${match.followUpNote ?? ""}`}
                 matchId={match.id}
                 followUpAt={match.followUpAt ?? null}
                 followUpNote={match.followUpNote ?? null}

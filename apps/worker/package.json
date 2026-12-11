@@ -21,8 +21,6 @@
     "bullmq": "^5.12.0",
     "cheerio": "^1.0.0",
     "date-fns": "^3.6.0",
-    "eslint-config-next": "0.2.4",
-    "eslint-config-prettier": "6.15.0",
     "ioredis": "^5.4.1",
     "next": "16.5.1",
     "node-cron": "^4.6.0",

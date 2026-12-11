@@ -51,7 +51,7 @@ export default function Column({
                 </p>
                 {status === "DISCOVERED" && (
                   <p className="text-xs text-gray-300 mt-1">
-                    Jobs will appear as they're matched
+                    Jobs will appear as they&apos;re matched
                   </p>
                 )}
               </div>

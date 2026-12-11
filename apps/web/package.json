@@ -6,7 +6,7 @@
     "dev": "next dev",
     "build": "npm run db:generate --workspace=@ojp/db && next build",
     "start": "next start",
-    "lint": "next lint",
+    "lint": "eslint .",
     "type-check": "tsc --noEmit"
   },
   "dependencies": {
@@ -34,7 +34,6 @@
     "class-variance-authority": "^0.7.0",
     "clsx": "^2.1.1",
     "date-fns": "^3.6.0",
-    "eslint-config-prettier": "6.15.0",
     "ioredis": "^5.4.1",
     "jszip": "^3.10.1",
     "lucide-react": "^0.400.0",
@@ -58,8 +57,6 @@
     "@types/node": "^20.14.10",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
-    "eslint": "^8.57.0",
-    "eslint-config-next": "^0.2.4",
     "typescript": "^5.5.3"
   }
 }
