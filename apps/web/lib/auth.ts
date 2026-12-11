@@ -7,7 +7,6 @@ import crypto from "crypto";
 import { cookies, headers } from "next/headers";
 import { getToken } from "next-auth/jwt";
 import { consumeOAuthIntent } from "@/lib/oauth-intent";
-import { stripe } from "@/lib/stripe";
 
 export const authOptions: NextAuthOptions = {
   session: { strategy: "jwt" },
@@ -26,7 +25,7 @@ export const authOptions: NextAuthOptions = {
         if (!credentials?.email || !credentials.password) return null;
 
         const user = await db.user.findUnique({
-          where: { email: credentials.email.toLowerCase() },
+          where: { email: credentials.email.trim().toLowerCase() },
           include: { subscription: true },
         });
         if (!user?.passwordHash) return null;
@@ -178,20 +177,7 @@ export const authOptions: NextAuthOptions = {
         // LinkedIn-first signup: persist a real application user and profile.
         // Unique constraints on email and linkedinId protect concurrent signups.
         const fullName = user.name?.trim() || email.split("@")[0] || email;
-        let customerId: string | null = null;
         try {
-          const customer = await stripe.customers.create({
-            email, name: fullName, metadata: { source: "openjobpulse", provider: "linkedin" },
-          });
-          customerId = customer.id;
-          const subscription = await stripe.subscriptions.create({
-            customer: customer.id,
-            items: [{ price: process.env.STRIPE_PRICE_MONTHLY! }],
-            trial_period_days: 7,
-            payment_behavior: "default_incomplete",
-          });
-          if (!subscription.trial_end) throw new Error("Stripe trial end missing");
-          const trialEnd = new Date(subscription.trial_end * 1000);
           appUser = await db.$transaction(async tx => {
             const newUser = await tx.user.create({
               data: {
@@ -200,17 +186,10 @@ export const authOptions: NextAuthOptions = {
                 profile: { create: { fullName, creditBalance: 50, creditsLifetime: 50 } },
               },
             });
-            await tx.subscription.create({
-              data: {
-                userId: newUser.id, stripeCustomerId: customer.id,
-                stripeSubscriptionId: subscription.id, status: "TRIALING",
-                trialEnd, currentPeriodStart: new Date(), currentPeriodEnd: trialEnd,
-              },
-            });
             await tx.creditTransaction.create({
               data: {
                 userId: newUser.id, type: "TRIAL_GRANT", amount: 50,
-                balance: 50, description: "7-day trial credit grant",
+                balance: 50, description: "Free account starter credit grant",
               },
             });
             const workspace = await tx.workspace.create({
@@ -222,10 +201,6 @@ export const authOptions: NextAuthOptions = {
             return newUser;
           });
         } catch (error) {
-          if (customerId) {
-            try { await stripe.customers.del(customerId); }
-            catch (cleanupError) { console.error("LinkedIn signup Stripe cleanup failed", cleanupError); }
-          }
           console.error("LinkedIn signup provisioning failed", error);
           return "/register?error=ProvisioningFailed";
         }
