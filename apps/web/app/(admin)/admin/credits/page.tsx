@@ -8,7 +8,7 @@ export default async function AdminCreditsPage() {
   const session = await getServerSession(authOptions);
   if (!session?.user?.id || session.user.role !== "ADMIN") redirect("/dashboard");
 
-  const [recentTransactions, featureBreakdown, totalDeducted, totalGranted] =
+  const [recentTransactions, featureBreakdown] =
     await Promise.all([
       db.creditTransaction.findMany({
         orderBy: { createdAt: "desc" },
@@ -21,14 +21,6 @@ export default async function AdminCreditsPage() {
         by: ["type"],
         _sum: { amount: true },
         _count: { id: true },
-      }),
-      db.creditTransaction.aggregate({
-        where: { type: "FEATURE_DEDUCT" },
-        _sum: { amount: true },
-      }),
-      db.creditTransaction.aggregate({
-        where: { type: { in: ["TRIAL_GRANT", "PLAN_GRANT", "TOPUP_PURCHASE", "ADMIN_GRANT"] } },
-        _sum: { amount: true },
       }),
     ]);
 
@@ -136,4 +128,4 @@ export default async function AdminCreditsPage() {
       </div>
     </div>
   );
-}
+}

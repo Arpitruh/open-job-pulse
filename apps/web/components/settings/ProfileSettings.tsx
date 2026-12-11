@@ -22,7 +22,7 @@ interface Props {
   profile: Profile | null;
 }
 
-export default function ProfileSettings({ userId, email, profile }: Props) {
+export default function ProfileSettings({ email, profile }: Props) {
   const router = useRouter();
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -400,4 +400,4 @@ export default function ProfileSettings({ userId, email, profile }: Props) {
       </button>
     </div>
   );
-}
+}

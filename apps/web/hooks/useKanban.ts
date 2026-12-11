@@ -11,11 +11,25 @@ export type MatchStatus =
   | "REJECTED"
   | "ARCHIVED";
 
+/** Why a job matched (written by the matching worker). */
+export interface ScoreBreakdown {
+  matched?: string[];
+  penalised?: string[];
+  method?: "semantic" | "keyword";
+}
+
+/** Activity entries are free-form JSON; status changes carry from/to. */
+export interface ActivityPayload {
+  from?: string | null;
+  to?: string;
+  [key: string]: unknown;
+}
+
 export interface JobMatch {
   id: string;
   status: MatchStatus;
   similarityScore: number;
-  scoreBreakdown: any;
+  scoreBreakdown: ScoreBreakdown | null;
   notes: string | null;
   appliedAt: string | null;
   followUpAt: string | null;
@@ -38,7 +52,7 @@ export interface JobMatch {
   activityLog: {
     id: string;
     type: string;
-    payload: any;
+    payload: ActivityPayload;
     createdAt: string;
   }[];
   coverLetters: {

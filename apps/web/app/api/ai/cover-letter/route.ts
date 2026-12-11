@@ -3,13 +3,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { db } from "@ojp/db";
 import { z } from "zod";
-import {
-  streamAi,
-  checkAndDeductCredits,
-  refundCredits,
-  buildCoverLetterPrompt,
-  decrypt,
-} from "@ojp/ai";
+import { streamAi, checkAndDeductCredits, refundCredits, buildCoverLetterPrompt, errorMessage } from "@ojp/ai";
 
 const Schema = z.object({
   matchId: z.string(),
@@ -106,7 +100,7 @@ export async function POST(req: NextRequest) {
   // ── Stream response ───────────────────────────────────────────────────────
   const encoder = new TextEncoder();
   let fullContent = "";
-  const tokensUsed = 0;
+  const MAX_VERSIONS = 10;
 
   const stream = new ReadableStream({
     async start(controller) {
@@ -125,15 +119,23 @@ export async function POST(req: NextRequest) {
           );
         }
 
-        controller.enqueue(encoder.encode("data: [DONE]\n\n"));
-        controller.close();
+        // ── Save before closing, so a failed save is reported to the client ──
+        const version = {
+          content: fullContent,
+          generatedAt: new Date().toISOString(),
+          promptVersion: "cover-letter-v1",
+        };
+        // `versions` is a JSON column: append in code (Prisma's `push` only
+        // works on scalar lists) and keep the most recent MAX_VERSIONS.
+        const existingId = match.coverLetters[0]?.id;
+        const existing = existingId
+          ? await db.coverLetter.findUnique({ where: { id: existingId }, select: { versions: true } })
+          : null;
+        const previous = Array.isArray(existing?.versions) ? existing.versions : [];
+        const versions = [...previous, version].slice(-MAX_VERSIONS);
 
-        // ── Save to DB after stream completes ────────────────────────────
         await db.coverLetter.upsert({
-          where: {
-            // Use a composite approach — find existing for this match
-            id: match.coverLetters[0]?.id ?? "new",
-          },
+          where: { id: existingId ?? "new" },
           update: {
             content: fullContent,
             tone: body.tone,
@@ -142,13 +144,7 @@ export async function POST(req: NextRequest) {
             promptVersion: "cover-letter-v1",
             aiModel: "auto-detected",
             creditsCharged: cost,
-            versions: {
-              push: {
-                content: fullContent,
-                generatedAt: new Date().toISOString(),
-                promptVersion: "cover-letter-v1",
-              },
-            } as any,
+            versions,
           },
           create: {
             userId,
@@ -160,25 +156,24 @@ export async function POST(req: NextRequest) {
             promptVersion: "cover-letter-v1",
             aiModel: "auto-detected",
             creditsCharged: cost,
-            versions: [
-              {
-                content: fullContent,
-                generatedAt: new Date().toISOString(),
-                promptVersion: "cover-letter-v1",
-              },
-            ],
+            versions: [version],
           },
         });
-      } catch (err: any) {
-        console.error("[Cover Letter] Stream error:", err.message);
+
+        controller.enqueue(encoder.encode("data: [DONE]\n\n"));
+        controller.close();
+      } catch (err) {
+        console.error("[Cover Letter] Stream error:", errorMessage(err));
         // Refund credits on failure
         await refundCredits(userId, cost, "Cover letter generation failed — refund");
-        controller.enqueue(
-          encoder.encode(
-            `data: ${JSON.stringify({ error: "Generation failed" })}\n\n`
-          )
-        );
-        controller.close();
+        try {
+          controller.enqueue(
+            encoder.encode(`data: ${JSON.stringify({ error: "Generation failed" })}\n\n`)
+          );
+          controller.close();
+        } catch {
+          // The client already disconnected.
+        }
       }
     },
   });

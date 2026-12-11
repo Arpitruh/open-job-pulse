@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { stripe } from "@/lib/stripe";
 import { db, Prisma } from "@ojp/db";
-import { grantCredits } from "@ojp/ai";
+import { grantCredits, errorMessage, errorCode } from "@ojp/ai";
 import Stripe from "stripe";
 
 // App Router request.text() reads the raw webhook payload for signature verification.
@@ -43,8 +43,8 @@ export async function POST(req: NextRequest) {
       sig,
       process.env.STRIPE_WEBHOOK_SECRET!
     );
-  } catch (err: any) {
-    console.error("[Stripe Webhook] Signature verification failed:", err.message);
+  } catch (err) {
+    console.error("[Stripe Webhook] Signature verification failed:", errorMessage(err));
     return NextResponse.json({ error: "Invalid signature" }, { status: 400 });
   }
 
@@ -228,17 +228,17 @@ export async function POST(req: NextRequest) {
     }
 
     return NextResponse.json({ received: true });
-  } catch (err: any) {
+  } catch (err) {
     // A missing local record will never appear on retry: keep the event
     // marked as handled and acknowledge it so Stripe stops redelivering.
-    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2025") {
+    if (err instanceof Prisma.PrismaClientKnownRequestError && errorCode(err) === "P2025") {
       console.warn(`[Stripe Webhook] ${event.type} ${event.id}: no matching record, skipped`);
       return NextResponse.json({ received: true, skipped: true });
     }
 
     // Anything else may be transient. Release the claim and return 500 so
     // Stripe retries the event instead of the payment being silently lost.
-    console.error(`[Stripe Webhook] Handler error for ${event.id}:`, err?.message ?? err);
+    console.error(`[Stripe Webhook] Handler error for ${event.id}:`, errorMessage(err));
     await db.stripeWebhookEvent.delete({ where: { id: event.id } }).catch((releaseErr) => {
       console.error(`[Stripe Webhook] Could not release ${event.id}:`, releaseErr);
     });

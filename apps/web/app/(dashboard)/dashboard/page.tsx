@@ -4,7 +4,7 @@ import { db } from "@ojp/db";
 import { redirect } from "next/navigation";
 import { Briefcase, Send, Users, Trophy, Zap, ArrowRight, Clock, AlertTriangle } from "lucide-react";
 import Link from "next/link";
-import { Badge } from "@/components/ui/badge";
+import { daysUntil } from "@/lib/utils";
 import { formatDistanceToNow } from "date-fns";
 
 export default async function DashboardPage() {
@@ -31,7 +31,7 @@ export default async function DashboardPage() {
   ];
 
   const trialDaysLeft = subscription?.status === "TRIALING" && subscription.trialEnd
-    ? Math.max(0, Math.ceil((subscription.trialEnd.getTime() - Date.now()) / (1000 * 60 * 60 * 24)))
+    ? daysUntil(subscription.trialEnd)
     : null;
 
   return (
@@ -135,4 +135,4 @@ export default async function DashboardPage() {
       </div>
     </div>
   );
-}
+}

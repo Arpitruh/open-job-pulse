@@ -2,6 +2,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { db } from "@ojp/db";
 import { redirect } from "next/navigation";
+import { daysUntil } from "@/lib/utils";
 import {
   Briefcase,
   Send,
@@ -103,15 +104,7 @@ export default async function DashboardPage() {
   };
 
   const trialDaysLeft =
-    subscription?.status === "TRIALING" && subscription.trialEnd
-      ? Math.max(
-          0,
-          Math.ceil(
-            (subscription.trialEnd.getTime() - Date.now()) /
-              (1000 * 60 * 60 * 24)
-          )
-        )
-      : null;
+    subscription?.status === "TRIALING" && subscription.trialEnd ? daysUntil(subscription.trialEnd) : null;
 
   return (
     <div className="max-w-6xl mx-auto space-y-6">
@@ -431,4 +424,4 @@ export default async function DashboardPage() {
       </div>
     </div>
   );
-}
+}

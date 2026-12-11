@@ -1,11 +1,34 @@
 import { Telegraf, Markup } from "telegraf";
-import { db } from "@ojp/db";
+import { db, type ApplicationStatus } from "@ojp/db";
 import { notifyUser } from "../realtime";
+import { errorMessage } from "@ojp/ai";
 
 const bot = new Telegraf(process.env.TELEGRAM_BOT_TOKEN ?? "placeholder");
 
 // ── Format match message ──────────────────────────────────────────────────────
-export function formatMatchMessage(match: any): string {
+/** The fields a Telegram match card needs. */
+export interface TelegramMatch {
+  id: string;
+  similarityScore: number;
+  jobListing: {
+    jobTitle: string;
+    companyName: string;
+    workMode: string;
+    baseSalaryMin: number | null;
+    baseSalaryMax: number | null;
+    currency: string | null;
+    applyUrl: string;
+    sourcePortal: string;
+  };
+}
+
+// Telegram's HTML parse mode rejects the whole message on a stray "<" or "&",
+// so scraped text is escaped.
+function escapeHtml(value: string): string {
+  return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+export function formatMatchMessage(match: TelegramMatch): string {
   const { jobListing: jl, similarityScore } = match;
   const score = Math.round(similarityScore * 100);
 
@@ -27,12 +50,12 @@ export function formatMatchMessage(match: any): string {
   return [
     `🎯 <b>New Job Match — ${score}% fit</b>`,
     ``,
-    `<b>${jl.jobTitle}</b>`,
-    `🏢 ${jl.companyName}`,
+    `<b>${escapeHtml(jl.jobTitle)}</b>`,
+    `🏢 ${escapeHtml(jl.companyName)}`,
     `${modeEmoji[jl.workMode] ?? "📍"} ${jl.workMode.replace("_", " ")}`,
     salaryText,
     ``,
-    `📋 ${jl.sourcePortal}`,
+    `📋 ${escapeHtml(jl.sourcePortal)}`,
   ]
     .filter(Boolean)
     .join("\n");
@@ -41,7 +64,7 @@ export function formatMatchMessage(match: any): string {
 // ── Send match notification ───────────────────────────────────────────────────
 export async function sendMatchNotification(
   chatId: string,
-  match: any
+  match: TelegramMatch
 ): Promise<boolean> {
   try {
     const message = formatMatchMessage(match);
@@ -61,8 +84,8 @@ export async function sendMatchNotification(
     });
 
     return true;
-  } catch (err: any) {
-    console.error("[Telegram Bot] Send failed:", err.message);
+  } catch (err) {
+    console.error("[Telegram Bot] Send failed:", errorMessage(err));
     return false;
   }
 }
@@ -77,7 +100,7 @@ bot.action(/^(apply|archive|reject):(.+)$/, async (ctx) => {
     return;
   }
 
-  const statusMap: Record<string, string> = {
+  const statusMap: Record<string, ApplicationStatus> = {
     apply: "APPLIED",
     archive: "ARCHIVED",
     reject: "REJECTED",
@@ -93,7 +116,7 @@ bot.action(/^(apply|archive|reject):(.+)$/, async (ctx) => {
     const match = await db.jobMatch.update({
       where: { id: matchId },
       data: {
-        status: newStatus as any,
+        status: newStatus,
         ...(newStatus === "APPLIED" ? { appliedAt: new Date() } : {}),
         activityLog: {
           create: {
@@ -123,8 +146,8 @@ bot.action(/^(apply|archive|reject):(.+)$/, async (ctx) => {
 
     await ctx.answerCbQuery(labels[newStatus] ?? "Updated");
     await ctx.editMessageReplyMarkup(undefined);
-  } catch (err: any) {
-    console.error("[Telegram Bot] Callback error:", err.message);
+  } catch (err) {
+    console.error("[Telegram Bot] Callback error:", errorMessage(err));
     await ctx.answerCbQuery("Failed to update — try again");
   }
 });

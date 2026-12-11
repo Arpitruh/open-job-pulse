@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { db, FREE_WEEKLY_MATCH_LIMIT, freeTierWindowStart, planTier } from "@ojp/db";
 import Sidebar from "@/components/dashboard/Sidebar";
 import DashboardHeader from "@/components/dashboard/DashboardHeader";
+import { daysUntil } from "@/lib/utils";
 
 export default async function DashboardLayout({
   children,
@@ -37,15 +38,7 @@ export default async function DashboardLayout({
       : null;
 
   const trialDaysLeft =
-    subscription?.status === "TRIALING" && subscription.trialEnd
-      ? Math.max(
-          0,
-          Math.ceil(
-            (subscription.trialEnd.getTime() - Date.now()) /
-              (1000 * 60 * 60 * 24)
-          )
-        )
-      : null;
+    subscription?.status === "TRIALING" && subscription.trialEnd ? daysUntil(subscription.trialEnd) : null;
 
   return (
     <div className="flex h-screen bg-gray-50 overflow-hidden">

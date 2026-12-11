@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import Link from "next/link";
 import { authOptions } from "@/lib/auth";
 import { db } from "@ojp/db";
+import { daysAgo } from "@/lib/utils";
 
 const stages = [
   { key: "DISCOVERED", label: "Discovered" },
@@ -23,7 +24,7 @@ export default async function AnalyticsPage() {
 
   // Every query is scoped to the current session. Never expose global job data.
   const userId = session.user.id;
-  const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+  const since = daysAgo(30);
   const [grouped, total, recentCount, score, recent] = await Promise.all([
     db.jobMatch.groupBy({
       by: ["status"],

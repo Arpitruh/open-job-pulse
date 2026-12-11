@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef } from "react";
 import {
   X,
   ExternalLink,
@@ -8,8 +8,6 @@ import {
   DollarSign,
   Calendar,
   Zap,
-  FileText,
-  ChevronDown,
   Loader2,
   Send,
 } from "lucide-react";
@@ -49,22 +47,14 @@ export default function JobDetailPanel({
   hasAiKey,
   creditBalance,
 }: Props) {
-  const [notes, setNotes] = useState("");
+  // The board remounts this panel per job (key), so state starts fresh each time.
+  const [notes, setNotes] = useState(match?.notes ?? "");
   const [activeTab, setActiveTab] = useState<"details" | "cover-letter" | "activity">("details");
   const [tone, setTone] = useState("professional");
   const [length, setLength] = useState("medium");
   const [generating, setGenerating] = useState(false);
   const [coverLetter, setCoverLetter] = useState("");
   const streamRef = useRef<string>("");
-
-  useEffect(() => {
-    if (match) {
-      setNotes(match.notes ?? "");
-      setCoverLetter("");
-      streamRef.current = "";
-      setActiveTab("details");
-    }
-  }, [match?.id]);
 
   if (!match) return null;
 
@@ -260,11 +250,11 @@ async function handleGenerateCoverLetter() {
                         {Math.round(match.similarityScore * 100)}%
                       </span>
                     </div>
-                    {match.scoreBreakdown?.matched?.length > 0 && (
+                    {(match.scoreBreakdown?.matched?.length ?? 0) > 0 && (
                       <div>
                         <p className="text-xs text-gray-400 mb-1">Matched</p>
                         <div className="flex flex-wrap gap-1">
-                          {match.scoreBreakdown.matched.map((s: string) => (
+                          {match.scoreBreakdown?.matched?.map((s: string) => (
                             <span
                               key={s}
                               className="text-xs bg-green-100 text-green-700 px-2 py-0.5 rounded-full"

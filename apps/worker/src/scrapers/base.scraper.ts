@@ -9,6 +9,7 @@ import {
   type SalaryRange,
   type WorkMode,
 } from "./text.utils";
+import { errorMessage, errorCode } from "@ojp/ai";
 
 export const SCRAPER_USER_AGENT = "OpenJobPulse/1.0 (+https://openjobpulse.com/bot)";
 /** Product token matched against robots.txt User-agent groups. */
@@ -76,7 +77,8 @@ export abstract class BaseScraper {
 
   // Abstract methods — implement in each adapter
   abstract fetch(): Promise<RawJobListing[]>;
-  abstract normalize(raw: any): RawJobListing;
+  // Each adapter declares its own source shape (method parameters are bivariant).
+  abstract normalize(raw: unknown): RawJobListing;
 
   // ── Helpers available to adapters ─────────────────────────────────────────
 
@@ -156,10 +158,10 @@ export abstract class BaseScraper {
     for (let i = 0; i < attempts; i++) {
       try {
         return await fn();
-      } catch (err: any) {
+      } catch (err) {
         if (i === attempts - 1) throw err;
         const wait = Math.pow(2, i) * 1000;
-        console.warn(`[${this.sourcePortal}] Retry ${i + 1}/${attempts - 1} after ${wait}ms: ${err.message}`);
+        console.warn(`[${this.sourcePortal}] Retry ${i + 1}/${attempts - 1} after ${wait}ms: ${errorMessage(err)}`);
         await this.sleep(wait);
       }
     }
@@ -257,13 +259,13 @@ export abstract class BaseScraper {
           });
           result.listingIds.push(created.id);
           result.ingested++;
-        } catch (err: any) {
+        } catch (err) {
           // A concurrent run inserted the same listing first — not an error.
-          if (err?.code === "P2002") {
+          if (errorCode(err) === "P2002") {
             result.skipped++;
             continue;
           }
-          console.error(`[${this.sourcePortal}] Error saving "${listing.jobTitle}":`, err?.message);
+          console.error(`[${this.sourcePortal}] Error saving "${listing.jobTitle}":`, errorMessage(err));
           result.errors++;
         }
       }

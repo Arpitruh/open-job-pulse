@@ -5,6 +5,7 @@ import { db } from "@ojp/db";
 import { stripe } from "@/lib/stripe";
 import crypto from "crypto";
 import { z } from "zod";
+import { errorMessage } from "@ojp/ai";
 
 const Schema = z.object({
   userId: z.string(),
@@ -84,10 +85,10 @@ export async function POST(req: NextRequest) {
         where: { userId: body.userId },
         data: { status: "CANCELLED" },
       });
-    } catch (err: any) {
-      console.error("[Admin Ban] Stripe cancel failed:", err.message);
+    } catch (err) {
+      console.error("[Admin Ban] Stripe cancel failed:", errorMessage(err));
     }
   }
 
   return NextResponse.json({ success: true });
-}
+}

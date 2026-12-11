@@ -1,16 +1,25 @@
-import { Worker } from "bullmq";
-import { redisConnection } from "@ojp/queue";
-import { db } from "@ojp/db";
-import {
-  callAi,
-  refundCredits,
-  buildResumeOptimizerPrompt,
-  buildSkillsGapPrompt,
-} from "@ojp/ai";
+import { Worker, type Job } from "bullmq";
+import { redisConnection, type ResumeOptimizeJob, type SkillsGapJob } from "@ojp/queue";
+import { db, type Prisma } from "@ojp/db";
+import { callAi, refundCredits, buildResumeOptimizerPrompt, buildSkillsGapPrompt, errorMessage } from "@ojp/ai";
 import { notifyUser } from "../realtime";
 
 // ── Resume Optimization Handler ───────────────────────────────────────────────
-async function handleResumeOptimize(job: any) {
+/** Loose shape of the model's JSON; only these fields are read here. */
+interface ResumeReport {
+  overallScore?: number;
+  atsScore?: number;
+  sections?: { keywords?: { missing?: unknown[] } };
+  [key: string]: unknown;
+}
+
+interface SkillsGapReportJson {
+  criticalGaps?: unknown[];
+  yourStrengths?: unknown[];
+  [key: string]: unknown;
+}
+
+async function handleResumeOptimize(job: Job<ResumeOptimizeJob>) {
   const { userId, jobMatchId, runId, encryptedApiKey } = job.data;
 
   // Mark as processing
@@ -66,7 +75,7 @@ async function handleResumeOptimize(job: any) {
     );
 
     // Parse JSON response
-    let report: any;
+    let report: ResumeReport;
     try {
       // Strip markdown code blocks if present
       const cleaned = response.content
@@ -85,7 +94,7 @@ async function handleResumeOptimize(job: any) {
         status: "COMPLETED",
         overallScore: report.overallScore,
         atsScore: report.atsScore,
-        report,
+        report: report as Prisma.InputJsonValue,
         aiModel: response.model,
         tokensUsed: response.tokensUsed,
         completedAt: new Date(),
@@ -110,14 +119,14 @@ async function handleResumeOptimize(job: any) {
     );
 
     console.log(`[AI Worker] Resume optimization complete: ${runId}`);
-  } catch (err: any) {
-    console.error(`[AI Worker] Resume optimization failed: ${err.message}`);
+  } catch (err) {
+    console.error(`[AI Worker] Resume optimization failed: ${errorMessage(err)}`);
 
     await db.resumeOptimizationRun.update({
       where: { id: runId },
       data: {
         status: "FAILED",
-        errorMessage: err.message,
+        errorMessage: errorMessage(err),
         completedAt: new Date(),
       },
     });
@@ -135,13 +144,13 @@ async function handleResumeOptimize(job: any) {
       );
     }
 
-    await notifyUser(userId, "optimization_failed", { runId, error: err.message });
+    await notifyUser(userId, "optimization_failed", { runId, error: errorMessage(err) });
     throw err;
   }
 }
 
 // ── Skills Gap Handler ────────────────────────────────────────────────────────
-async function handleSkillsGap(job: any) {
+async function handleSkillsGap(job: Job<SkillsGapJob>) {
   const { userId, reportId, encryptedApiKey } = job.data;
 
   await db.skillsGapReport.update({
@@ -204,7 +213,7 @@ async function handleSkillsGap(job: any) {
       { maxTokens: 3000 }
     );
 
-    let report: any;
+    let report: SkillsGapReportJson;
     try {
       const cleaned = response.content
         .replace(/```json\n?/g, "")
@@ -220,7 +229,7 @@ async function handleSkillsGap(job: any) {
       data: {
         status: "COMPLETED",
         listingsAnalyzed: matches.length,
-        report,
+        report: report as Prisma.InputJsonValue,
         aiModel: response.model,
         tokensUsed: response.tokensUsed,
         completedAt: new Date(),
@@ -243,14 +252,14 @@ async function handleSkillsGap(job: any) {
     );
 
     console.log(`[AI Worker] Skills gap complete: ${reportId}`);
-  } catch (err: any) {
-    console.error(`[AI Worker] Skills gap failed: ${err.message}`);
+  } catch (err) {
+    console.error(`[AI Worker] Skills gap failed: ${errorMessage(err)}`);
 
     await db.skillsGapReport.update({
       where: { id: reportId },
       data: {
         status: "FAILED",
-        errorMessage: err.message,
+        errorMessage: errorMessage(err),
         completedAt: new Date(),
       },
     });
@@ -267,7 +276,7 @@ async function handleSkillsGap(job: any) {
       );
     }
 
-    await notifyUser(userId, "skills_gap_failed", { reportId, error: err.message });
+    await notifyUser(userId, "skills_gap_failed", { reportId, error: errorMessage(err) });
     throw err;
   }
 }

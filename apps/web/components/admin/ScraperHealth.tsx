@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { CheckCircle2, XCircle, AlertTriangle, Clock, Play, Power, RefreshCw, Check, X } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import { useRouter } from "next/navigation";
+import { isRecent } from "@/lib/utils";
 
 interface Scraper {
   id: string; label: string; adapterType: string; sourceUrl: string;
@@ -69,8 +70,7 @@ export default function ScraperHealth({ scrapers, workerHeartbeat, redisConnecte
   }
 
   const heartbeatDate = workerHeartbeat ? new Date(workerHeartbeat) : null;
-  const heartbeatValid = !!heartbeatDate && !Number.isNaN(heartbeatDate.getTime()) &&
-    Date.now() - heartbeatDate.getTime() < 90_000;
+  const heartbeatValid = isRecent(workerHeartbeat, 90_000);
 
   return (
     <div className="max-w-6xl mx-auto space-y-5">
@@ -153,4 +153,4 @@ export default function ScraperHealth({ scrapers, workerHeartbeat, redisConnecte
       </div>
     </div>
   );
-}
+}

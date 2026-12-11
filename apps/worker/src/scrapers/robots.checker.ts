@@ -1,7 +1,7 @@
 import robotsParser from "robots-parser";
 import axios from "axios";
 
-const cache = new Map<string, { robots: any; expires: number }>();
+const cache = new Map<string, { robots: ReturnType<typeof robotsParser>; expires: number }>();
 const TTL = 60 * 60 * 1000; // 1 hour
 
 export class RobotsDisallowedError extends Error {

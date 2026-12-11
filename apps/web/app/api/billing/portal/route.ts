@@ -4,7 +4,7 @@ import { authOptions } from "@/lib/auth";
 import { stripe } from "@/lib/stripe";
 import { db } from "@ojp/db";
 
-export async function POST(req: NextRequest) {
+export async function POST(_req: NextRequest) {
   const session = await getServerSession(authOptions);
   if (!session?.user?.id) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -25,4 +25,4 @@ export async function POST(req: NextRequest) {
   });
 
   return NextResponse.json({ url: portalSession.url });
-}
+}

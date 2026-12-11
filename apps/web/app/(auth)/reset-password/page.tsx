@@ -9,6 +9,9 @@ export default function ResetPasswordPage() {
   const [loading, setLoading] = useState(false);
   useEffect(() => {
     const url = new URL(window.location.href);
+    // Runs once after mount: the URL is only known in the browser, and reading it
+    // during render would make server and client HTML differ.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setToken(url.searchParams.get("token") || "");
     url.searchParams.delete("token");
     window.history.replaceState({}, "", url.pathname + url.search + url.hash);

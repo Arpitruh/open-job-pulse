@@ -11,6 +11,8 @@ import type {
   SendScraperAlertJob,
 } from "@ojp/queue";
 import { deliverWebhook, WebhookRejectedError } from "../notifications/webhook";
+import { isAxiosError } from "axios";
+import { errorMessage } from "@ojp/ai";
 
 
 export const dispatchWorker = new Worker(
@@ -209,8 +211,8 @@ async function handleWebhook(data: SendWebhookJob, job: Job) {
       payload,
     });
     await log(true);
-  } catch (err: any) {
-    const message = err?.response ? `HTTP ${err.response.status}` : String(err?.message ?? err).slice(0, 200);
+  } catch (err) {
+    const message = isAxiosError(err) && err.response ? `HTTP ${err.response.status}` : errorMessage(err).slice(0, 200);
     await log(false, message);
     if (err instanceof WebhookRejectedError) return; // invalid URL: retrying cannot help
     throw new Error(`Webhook delivery failed: ${message}`); // BullMQ retries with backoff
@@ -255,8 +257,8 @@ async function handleFollowUpReminder(data: SendFollowUpReminderJob) {
         reply_markup: { inline_keyboard: [[{ text: "🔗 View job", url: applyUrl }]] },
       });
       channels.push("telegram");
-    } catch (err: any) {
-      errors.push(`telegram: ${err?.message ?? err}`);
+    } catch (err) {
+      errors.push(`telegram: ${errorMessage(err)}`);
     }
   }
 
@@ -276,8 +278,8 @@ async function handleFollowUpReminder(data: SendFollowUpReminderJob) {
         idempotencyKey: `openjobpulse:follow-up:${match.id}:${match.followUpAt?.toISOString() ?? ""}`,
       });
       channels.push("email");
-    } catch (err: any) {
-      errors.push(`email: ${err?.message ?? err}`);
+    } catch (err) {
+      errors.push(`email: ${errorMessage(err)}`);
     }
   }
 
@@ -336,4 +338,4 @@ dispatchWorker.on("completed", (job) => {
 
 dispatchWorker.on("failed", (job, err) => {
   console.error(`[Dispatch Worker] ✗ ${job?.name}:`, err.message);
-});
+});

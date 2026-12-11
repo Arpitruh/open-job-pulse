@@ -7,8 +7,20 @@ import { RssScraper } from "../scrapers/rss.scraper";
 import { WorkdayScraper } from "../scrapers/workday.scraper";
 import { RobotsDisallowedError } from "../scrapers/robots.checker";
 import type { RunScraperJob } from "@ojp/queue";
+import { errorMessage } from "@ojp/ai";
 
-function buildScraper(config: any) {
+interface BuildScraperInput {
+  scraperConfigId: string;
+  label: string | null;
+  adapterType: string;
+  sourceUrl: string;
+  workspaceId: string;
+  requestsPerMin: number | null;
+  delayMs: number | null;
+  maxRetries: number | null;
+}
+
+function buildScraper(config: BuildScraperInput) {
   const scraperConfig = {
     id: config.scraperConfigId,
     label: config.label ?? config.adapterType,
@@ -92,14 +104,14 @@ export const ingestionWorker = new Worker(
       console.log(
         `[Ingestion] ${scraperConfig.label}: +${ingested} listings, ${skipped} dupes, ${stale} stale, ${errors} errors`
       );
-    } catch (err: any) {
+    } catch (err) {
       const isBotBlocked = err instanceof RobotsDisallowedError;
 
       await db.scraperConfig.update({
         where: { id: scraperConfigId },
         data: {
           lastRunStatus: "failed",
-          lastRunError: err.message,
+          lastRunError: errorMessage(err),
           consecutiveFails: { increment: 1 },
         },
       });
@@ -121,7 +133,7 @@ export const ingestionWorker = new Worker(
         await dispatchQueue
           .add(
             "send-scraper-alert",
-            { scraperConfigId, consecutiveFails: 3, lastError: String(err?.message ?? err) },
+            { scraperConfigId, consecutiveFails: 3, lastError: String(errorMessage(err)) },
             { jobId: `scraper-alert-${scraperConfigId}-${Date.now()}`, attempts: 3 }
           )
           .catch((alertErr: unknown) => console.error("[Ingestion] Could not queue admin alert:", alertErr));

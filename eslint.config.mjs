@@ -1,9 +1,8 @@
 // ESLint 9 flat config for the whole monorepo. `next lint` was removed in
 // Next.js 16, so lint runs as plain `eslint .` from the repo root.
 //
-// Errors are reserved for likely bugs. Style-level findings that the existing
-// code has many of (explicit `any`, unused variables) are warnings for now, so
-// CI can enforce zero errors today and the warnings can be paid down over time.
+// The codebase lints clean, so findings are errors and CI keeps it that way.
+// Prefer fixing over disabling; where a disable is genuinely needed, say why.
 import js from "@eslint/js";
 import tseslint from "typescript-eslint";
 import nextVitals from "eslint-config-next/core-web-vitals";
@@ -48,11 +47,6 @@ export default tseslint.config(
     rules: {
       // App Router only: there is no pages/ directory for this rule to check.
       "@next/next/no-html-link-for-pages": "off",
-      // React-compiler rules. `purity` flags Date.now() in async Server
-      // Components, which render once per request; `set-state-in-effect`
-      // flags existing reset-on-prop-change effects. Warnings until reviewed.
-      "react-hooks/purity": "warn",
-      "react-hooks/set-state-in-effect": "warn",
     },
   },
 
@@ -65,9 +59,9 @@ export default tseslint.config(
   // Project-wide rule levels.
   {
     rules: {
-      "@typescript-eslint/no-explicit-any": "warn",
+      "@typescript-eslint/no-explicit-any": "error",
       "@typescript-eslint/no-unused-vars": [
-        "warn",
+        "error",
         { argsIgnorePattern: "^_", varsIgnorePattern: "^_", caughtErrors: "none", ignoreRestSiblings: true },
       ],
     },

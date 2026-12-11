@@ -24,7 +24,6 @@ export default function AiKeysSettings({
   hasKey,
   provider,
   creditBalance,
-  creditsLifetime,
 }: Props) {
   const router = useRouter();
   const [apiKey, setApiKey] = useState("");
@@ -261,4 +260,4 @@ export default function AiKeysSettings({
       </div>
     </div>
   );
-}
+}

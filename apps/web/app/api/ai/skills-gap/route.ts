@@ -5,7 +5,7 @@ import { db } from "@ojp/db";
 import { checkAndDeductCredits } from "@ojp/ai";
 import { aiQueue } from "@ojp/queue";
 
-export async function POST(req: NextRequest) {
+export async function POST(_req: NextRequest) {
   const session = await getServerSession(authOptions);
   if (!session?.user?.id) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -113,7 +113,7 @@ export async function POST(req: NextRequest) {
   });
 }
 
-export async function GET(req: NextRequest) {
+export async function GET(_req: NextRequest) {
   const session = await getServerSession(authOptions);
   if (!session?.user?.id) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -134,4 +134,4 @@ export async function GET(req: NextRequest) {
   ]);
 
   return NextResponse.json({ latest, inProgress });
-}
+}

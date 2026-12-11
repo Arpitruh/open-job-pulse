@@ -1,7 +1,7 @@
 "use client";
 
 import { Draggable } from "@hello-pangea/dnd";
-import { MapPin, DollarSign, ExternalLink, FileText, Zap, Building2 } from "lucide-react";
+import { DollarSign, ExternalLink, FileText, Zap } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import type { JobMatch } from "@/hooks/useKanban";
 
@@ -125,4 +125,4 @@ export default function JobCard({ match, index, onClick, isLoading }: Props) {
       )}
     </Draggable>
   );
-}
+}

@@ -2,7 +2,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { db } from "@ojp/db";
 import { redirect } from "next/navigation";
-import Link from "next/link";
+import { daysUntil } from "@/lib/utils";
 import { Zap, CheckCircle2, AlertTriangle, XCircle } from "lucide-react";
 
 export default async function BillingPage() {
@@ -24,7 +24,7 @@ export default async function BillingPage() {
 
   const trialDaysLeft =
     subscription?.status === "TRIALING" && subscription.trialEnd
-      ? Math.max(0, Math.ceil((subscription.trialEnd.getTime() - Date.now()) / (1000 * 60 * 60 * 24)))
+      ? daysUntil(subscription.trialEnd)
       : null;
 
   const intervalLabel: Record<string, string> = {
@@ -140,4 +140,4 @@ export default async function BillingPage() {
       </div>
     </div>
   );
-}
+}

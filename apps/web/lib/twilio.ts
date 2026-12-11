@@ -1,5 +1,6 @@
 import twilio from "twilio";
 import { Redis } from "ioredis";
+import { errorMessage } from "@ojp/ai";
 
 const client = twilio(
   process.env.TWILIO_ACCOUNT_SID!,
@@ -57,9 +58,9 @@ export async function sendOtp(
       .services(SERVICE_SID)
       .verifications.create({ to: phone, channel });
     return { success: true };
-  } catch (err: any) {
-    console.error("[Twilio] sendOtp error:", err.message);
-    return { success: false, error: err.message };
+  } catch (err) {
+    console.error("[Twilio] sendOtp error:", errorMessage(err));
+    return { success: false, error: errorMessage(err) };
   }
 }
 
@@ -74,9 +75,9 @@ export async function verifyOtp(
       .services(SERVICE_SID)
       .verificationChecks.create({ to: phone, code });
     return { valid: check.status === "approved" };
-  } catch (err: any) {
-    console.error("[Twilio] verifyOtp error:", err.message);
-    return { valid: false, error: err.message };
+  } catch (err) {
+    console.error("[Twilio] verifyOtp error:", errorMessage(err));
+    return { valid: false, error: errorMessage(err) };
   }
 }
 

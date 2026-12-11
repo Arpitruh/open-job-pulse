@@ -1,4 +1,4 @@
-import { db } from "@ojp/db";
+import { db, SubscriptionStatus, type Prisma } from "@ojp/db";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { redirect } from "next/navigation";
@@ -18,15 +18,17 @@ export default async function AdminUsersPage({
   const skip = (page - 1) * pageSize;
   const statusFilter = params.status;
   const query = params.q;
-  const where: any = {};
+  const where: Prisma.UserWhereInput = {};
   if (query) {
     where.OR = [
       { email: { contains: query, mode: "insensitive" } },
       { profile: { fullName: { contains: query, mode: "insensitive" } } },
     ];
   }
-  if (statusFilter) {
-    where.subscription = { status: statusFilter };
+  // Ignore unknown values instead of letting Prisma reject the query.
+  const validStatuses: string[] = Object.values(SubscriptionStatus);
+  if (statusFilter && validStatuses.includes(statusFilter)) {
+    where.subscription = { status: statusFilter as SubscriptionStatus };
   }
 
   const [users, total] = await Promise.all([
@@ -77,4 +79,4 @@ export default async function AdminUsersPage({
       pageSize={pageSize}
     />
   );
-}
+}

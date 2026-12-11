@@ -5,7 +5,6 @@ import { redirect } from "next/navigation";
 import {
   Users,
   DollarSign,
-  Zap,
   Radio,
   TrendingUp,
   AlertTriangle,
@@ -29,7 +28,6 @@ export default async function AdminOverviewPage() {
     flaggedListings,
     failedScrapers,
     recentSignups,
-    totalCreditsDeducted,
   ] = await Promise.all([
     db.user.count(),
     db.subscription.count({ where: { status: "ACTIVE" } }),
@@ -42,10 +40,6 @@ export default async function AdminOverviewPage() {
       where: { consecutiveFails: { gte: 3 }, enabled: true },
     }),
     db.user.count({ where: { createdAt: { gte: thirtyDaysAgo } } }),
-    db.creditTransaction.aggregate({
-      where: { type: "FEATURE_DEDUCT", createdAt: { gte: thirtyDaysAgo } },
-      _sum: { amount: true },
-    }),
   ]);
 
   // Calculate MRR from active subscriptions
@@ -217,4 +211,4 @@ export default async function AdminOverviewPage() {
       </div>
     </div>
   );
-}
+}

@@ -14,6 +14,9 @@ export default function LoginPage() {
 
   useEffect(() => {
     const url = new URL(window.location.href);
+    // Runs once after mount: the URL is only known in the browser, and reading it
+    // during render would make server and client HTML differ.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setErrorParam(url.searchParams.get("error"));
     url.searchParams.delete("error");
     window.history.replaceState({}, "", url.pathname + url.search + url.hash);

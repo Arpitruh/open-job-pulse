@@ -2,6 +2,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { db } from "@ojp/db";
 import { redirect } from "next/navigation";
+import type { JobMatch } from "@/hooks/useKanban";
 import Board from "@/components/kanban/Board";
 
 export default async function KanbanPage() {
@@ -69,7 +70,8 @@ export default async function KanbanPage() {
   return (
     <div className="h-full flex flex-col">
       <Board
-        initialMatches={serialized as any}
+        // Prisma types JSON columns as JsonValue; the board reads them as typed shapes.
+        initialMatches={serialized as unknown as JobMatch[]}
         hasAiKey={!!profile?.aiApiKey}
         creditBalance={profile?.creditBalance ?? 0}
       />

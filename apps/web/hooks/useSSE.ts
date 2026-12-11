@@ -1,7 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useCallback } from "react";
+import { useEffect, useRef } from "react";
 
+// Event payloads are JSON from the server; each handler declares the shape it
+// expects, so the boundary type stays open.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 type SSEHandler = (data: any) => void;
 
 export function useSSE(
@@ -22,7 +25,7 @@ export function useSSE(
     const es = new EventSource("/api/stream");
     esRef.current = es;
 
-    es.addEventListener("connected", (e) => {
+    es.addEventListener("connected", () => {
       console.log("[SSE] Connected");
     });
 

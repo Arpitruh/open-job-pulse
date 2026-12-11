@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { db } from "@ojp/db";
-import { extractSkills } from "@ojp/ai";
+import { extractSkills, errorMessage } from "@ojp/ai";
 import { enqueueProfileRefresh } from "@/lib/profile-refresh";
 
 export async function POST(req: NextRequest) {
@@ -57,9 +57,9 @@ export async function POST(req: NextRequest) {
         { status: 400 }
       );
     }
-  } catch (err: any) {
+  } catch (err) {
     return NextResponse.json(
-      { error: `Failed to parse file: ${err.message}` },
+      { error: `Failed to parse file: ${errorMessage(err)}` },
       { status: 500 }
     );
   }

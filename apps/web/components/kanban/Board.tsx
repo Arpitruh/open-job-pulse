@@ -6,7 +6,7 @@ import Column from "./Column";
 import JobDetailPanel from "./JobDetailPanel";
 import { useKanban, type JobMatch, type MatchStatus } from "@/hooks/useKanban";
 import { useSSE } from "@/hooks/useSSE";
-import { Filter, RefreshCw } from "lucide-react";
+import { Filter } from "lucide-react";
 
 const COLUMNS: { status: MatchStatus; label: string; color: string }[] = [
   { status: "DISCOVERED", label: "Discovered", color: "bg-blue-400" },
@@ -116,6 +116,7 @@ export default function Board({ initialMatches, hasAiKey, creditBalance }: Props
       {/* Detail panel */}
       {selectedMatch && (
         <JobDetailPanel
+          key={selectedMatch.id}
           match={matches.find((m) => m.id === selectedMatch.id) ?? selectedMatch}
           onClose={() => setSelectedMatch(null)}
           onStatusChange={updateStatus}

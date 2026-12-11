@@ -12,7 +12,7 @@ interface User {
   subscription: { status: string; planName: string | null; trialEnd: string | null; currentPeriodEnd: string | null; stripeCustomerId: string; } | null;
 }
 
-const STATUS_COLORS: Record<string, any> = {
+const STATUS_COLORS: Record<string, "success" | "warning" | "danger" | "secondary"> = {
   ACTIVE: "success", TRIALING: "warning", PAST_DUE: "danger",
   CANCELLED: "secondary", INCOMPLETE: "secondary",
 };
@@ -140,4 +140,4 @@ export default function UsersTable({ users, total, page, pageSize }: Props) {
       </div>
     </div>
   );
-}
+}

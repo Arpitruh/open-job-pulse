@@ -47,7 +47,7 @@ interface Props {
   creditBalance: number;
   latestReport: {
     id: string;
-    report: any;
+    report: unknown; // JSON column; shape described by Report
     listingsAnalyzed: number | null;
     createdAt: string;
     completedAt: string | null;
@@ -66,22 +66,21 @@ export default function SkillsGapClient({
   parsedSkills,
 }: Props) {
   const [running, setRunning] = useState(initialInProgress);
-  const [report, setReport] = useState<Report | null>(
-    latestReport?.report ?? null
-  );
-  const [reportMeta, setReportMeta] = useState(latestReport);
+  // A finished analysis reloads the page, so these are read-only.
+  const report = (latestReport?.report ?? null) as Report | null;
+  const reportMeta = latestReport;
   const [expandedGap, setExpandedGap] = useState<string | null>(null);
   const cost = report ? 10 : 20;
 
   // SSE — update when analysis completes
   useSSE({
-    skills_gap_completed: ({ reportId }: any) => {
+    skills_gap_completed: () => {
       setRunning(false);
       toast.success("Skills gap analysis complete!");
       // Reload to get fresh data
       window.location.reload();
     },
-    skills_gap_failed: ({ error }: any) => {
+    skills_gap_failed: ({ error }: { error?: string }) => {
       setRunning(false);
       toast.error(`Analysis failed: ${error}`);
     },
@@ -393,4 +392,4 @@ export default function SkillsGapClient({
       )}
     </div>
   );
-}
+}

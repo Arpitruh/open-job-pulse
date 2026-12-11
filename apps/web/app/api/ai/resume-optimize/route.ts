@@ -3,7 +3,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { db } from "@ojp/db";
 import { z } from "zod";
-import { checkAndDeductCredits, refundCredits } from "@ojp/ai";
+import { checkAndDeductCredits } from "@ojp/ai";
 import { aiQueue } from "@ojp/queue";
 
 const Schema = z.object({
@@ -131,4 +131,4 @@ export async function GET(req: NextRequest) {
   });
 
   return NextResponse.json({ run });
-}
+}

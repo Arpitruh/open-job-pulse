@@ -1,4 +1,5 @@
 import path from "path";
+import type { FeatureExtractionPipeline } from "@huggingface/transformers";
 
 // Local sentence embeddings with all-MiniLM-L6-v2 (384 dims), run on CPU via
 // ONNX Runtime. No API key needed; the model (~23 MB quantized) is downloaded
@@ -6,9 +7,9 @@ import path from "path";
 const MODEL_ID = "Xenova/all-MiniLM-L6-v2";
 export const LOCAL_EMBEDDING_DIMS = 384;
 
-let loading: Promise<any> | null = null;
+let loading: Promise<FeatureExtractionPipeline> | null = null;
 
-export async function loadLocalEmbedder(): Promise<any> {
+export async function loadLocalEmbedder(): Promise<FeatureExtractionPipeline> {
   // Share one load between concurrent callers instead of loading the model twice.
   if (!loading) {
     loading = (async () => {

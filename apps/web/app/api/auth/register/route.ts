@@ -128,7 +128,7 @@ export async function POST(req: NextRequest) {
       },
       { status: 201 }
     );
-  } catch (err: any) {
+  } catch (err) {
     console.error("[Register] Error:", err);
     return NextResponse.json(
       { error: "Registration failed. Please try again." },

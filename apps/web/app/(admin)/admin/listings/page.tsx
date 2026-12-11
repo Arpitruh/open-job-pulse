@@ -1,4 +1,4 @@
-import { db } from "@ojp/db";
+import { db, type Prisma } from "@ojp/db";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { redirect } from "next/navigation";
@@ -16,7 +16,7 @@ export default async function AdminListingsPage({
   const page = parseInt(params.page ?? "1");
   const pageSize = 25;
   const flaggedOnly = params.flagged === "true";
-  const where: any = {};
+  const where: Prisma.JobListingWhereInput = {};
   if (flaggedOnly) where.isFlagged = true;
 
   const [listings, total] = await Promise.all([
@@ -55,4 +55,4 @@ export default async function AdminListingsPage({
       flaggedOnly={flaggedOnly}
     />
   );
-}
+}

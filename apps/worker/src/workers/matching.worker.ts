@@ -6,6 +6,7 @@ import { ensureListingVector, refreshProfileVector } from "../embeddings";
 import { scoreListing, type Listing, type MatchResult, type Profile } from "../matching/scoring";
 import { similaritiesForListing, similaritiesForProfile } from "../matching/similarity";
 import { notifyUser } from "../realtime";
+import { errorCode } from "@ojp/ai";
 
 // How far back a profile refresh looks for existing listings, and how many.
 const REFRESH_LOOKBACK_DAYS = Number(process.env.MATCH_REFRESH_LOOKBACK_DAYS ?? 30);
@@ -94,9 +95,9 @@ async function createMatch(
         activityLog: { orderBy: { createdAt: "desc" }, take: 10 },
       },
     });
-  } catch (error: any) {
+  } catch (error) {
     // A listing job and a profile refresh can race to create the same match.
-    if (error?.code === "P2002") return false;
+    if (errorCode(error) === "P2002") return false;
     throw error;
   }
 

@@ -1,6 +1,8 @@
 import { db } from "@ojp/db";
 import { BaseScraper, type RawJobListing, type ScraperConfig } from "./base.scraper";
 import { htmlToText, titleCase, toValidDate } from "./text.utils";
+import { errorMessage } from "@ojp/ai";
+import { isAxiosError } from "axios";
 
 // Workday career sites ("{tenant}.wd{N}.myworkdayjobs.com/{locale}/{site}") are
 // backed by a public JSON API (the "CXS" API the careers page itself calls):
@@ -145,11 +147,11 @@ export class WorkdayScraper extends BaseScraper {
           headers: { Accept: "application/json" },
         });
         listings.push(this.normalize({ item, detail: res.data ?? {} }));
-      } catch (err: any) {
-        const status = err?.response?.status;
+      } catch (err) {
+        const status = isAxiosError(err) ? err.response?.status : undefined;
         // 404/410: posting closed between list and detail — skip quietly.
         if (status === 404 || status === 410) continue;
-        console.warn(`[Workday] Detail fetch failed for ${item.externalPath}: ${status ?? err?.message}`);
+        console.warn(`[Workday] Detail fetch failed for ${item.externalPath}: ${status ?? errorMessage(err)}`);
       }
     }
     return listings;

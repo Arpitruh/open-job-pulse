@@ -2,9 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { db } from "@ojp/db";
-import { callAi, decrypt } from "@ojp/ai";
+import { callAi, errorMessage } from "@ojp/ai";
 
-export async function POST(req: NextRequest) {
+export async function POST(_req: NextRequest) {
   const session = await getServerSession(authOptions);
   if (!session?.user?.id) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -37,10 +37,10 @@ export async function POST(req: NextRequest) {
           : "OpenAI GPT-4o",
       model: response.model,
     });
-  } catch (err: any) {
+  } catch (err) {
     return NextResponse.json({
       valid: false,
-      error: err.message,
+      error: errorMessage(err),
     });
   }
-}
+}
