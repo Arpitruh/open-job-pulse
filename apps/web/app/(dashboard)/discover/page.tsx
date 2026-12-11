@@ -1,7 +1,7 @@
 import { getServerSession } from "next-auth";
 import { redirect } from "next/navigation";
 import Link from "next/link";
-import PulseColorField from "@/components/ui/PulseColorField";
+import PulseDepthArt from "@/components/ui/PulseDepthArt";
 import { formatDistanceToNow } from "date-fns";
 import { Building2, ChevronLeft, ChevronRight, ExternalLink, MapPin, Search } from "lucide-react";
 import { authOptions } from "@/lib/auth";
@@ -248,7 +248,7 @@ export default async function DiscoverPage({
 
           {jobs.length === 0 ? (
             <div className="bg-white p-10 rounded-xl border border-dashed border-gray-200 text-center space-y-3">
-              <div className="pulse-empty-mark" aria-hidden="true"><PulseColorField/><span>✳</span></div>
+              <PulseDepthArt variant="search"/>
               <h3 className="font-semibold text-gray-800">{bestMatch ? "No matches yet" : "No jobs found"}</h3>
               <p className="text-sm text-gray-500">
                 {bestMatch

@@ -4,7 +4,7 @@ import { db } from "@ojp/db";
 import { redirect } from "next/navigation";
 import { Briefcase, Send, Users, Trophy, Zap, ArrowRight, Clock, AlertTriangle } from "lucide-react";
 import Link from "next/link";
-import PulseColorField from "@/components/ui/PulseColorField";
+import PulseDepthArt from "@/components/ui/PulseDepthArt";
 import { daysUntil } from "@/lib/utils";
 import { formatDistanceToNow } from "date-fns";
 
@@ -38,7 +38,7 @@ export default async function DashboardPage() {
 
   return (
     <div className="max-w-6xl mx-auto space-y-6 pulse-overview">
-      <section className="pulse-hero pulse-hero-color"><PulseColorField/><div className="pulse-hero-copy"><p className="pulse-hero-eyebrow">Career workspace</p><h1>Your next move starts here.</h1><p>Explore relevant opportunities, track applications and turn your skills into your next career step.</p><Link href="/discover" className="pulse-hero-action">Discover jobs <ArrowRight size={16}/></Link></div><div className="pulse-hero-mark" aria-hidden="true">✳</div></section>
+      <section className="pulse-hero"><div className="pulse-hero-copy"><p className="pulse-hero-eyebrow">Career workspace</p><h1>Your next move starts here.</h1><p>Explore relevant opportunities, track applications and turn your skills into your next career step.</p><Link href="/discover" className="pulse-hero-action">Discover jobs <ArrowRight size={16}/></Link></div><PulseDepthArt/></section>
       {isAdmin && <div className="rounded-xl border border-purple-200 bg-purple-50 p-5 flex flex-wrap items-center justify-between gap-3"><div><p className="text-xs font-semibold uppercase tracking-wide text-purple-700">Administrator</p><h2 className="text-lg font-bold text-gray-900">Full platform access</h2><p className="text-sm text-purple-800">Unlimited application credits and job matching.</p></div><Link href="/admin" className="rounded-lg bg-purple-600 px-4 py-2 text-sm font-medium text-white">Open Admin Console</Link></div>}
       {!isAdmin && subscription?.status === "TRIALING" && trialDaysLeft !== null && trialDaysLeft <= 3 && (
         <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 flex items-center justify-between">
@@ -64,7 +64,7 @@ export default async function DashboardPage() {
         <h2 className="text-xl font-bold text-gray-900 mb-4">Your job search</h2>
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
           {statCards.map((card) => (
-            <Link key={card.label} href={card.href} className="pulse-metric bg-white rounded-xl border border-gray-200 p-5 hover:border-blue-200 transition-colors group">
+            <Link key={card.label} href={card.href} className="pulse-metric pulse-glass bg-white rounded-xl border border-gray-200 p-5 hover:border-blue-200 transition-colors group">
               <div className="flex items-center justify-between mb-3">
                 <div className={`p-2 rounded-lg ${card.color}`}><card.icon className="w-4 h-4" /></div>
                 <ArrowRight className="w-4 h-4 text-gray-300 group-hover:text-blue-400 transition-colors" />
@@ -113,13 +113,13 @@ export default async function DashboardPage() {
 
         <div className="space-y-4">
           {!profile?.aiApiKey && (
-            <div className="bg-gradient-to-br from-blue-600 to-indigo-700 rounded-xl p-5 text-white">
+            <div className="pulse-ai-panel">
               <div className="flex items-center gap-2 mb-2">
                 <Zap className="w-4 h-4" />
                 <span className="text-sm font-semibold">Unlock AI Features</span>
               </div>
-              <p className="text-blue-100 text-xs leading-relaxed mb-4">Connect your OpenAI or Anthropic key to generate cover letters and analyze skill gaps.</p>
-              <Link href="/settings/ai-keys" className="block text-center bg-white text-blue-700 rounded-lg py-2 text-sm font-semibold hover:bg-blue-50">Connect API Key</Link>
+              <p className="text-white/90 text-xs leading-relaxed mb-4">Connect your OpenAI or Anthropic key to generate cover letters and analyze skill gaps.</p>
+              <Link href="/settings/ai-keys" className="pulse-ai-link block text-center rounded-lg py-2 text-sm font-semibold hover:bg-blue-50">Connect API Key</Link>
             </div>
           )}
           <div className="bg-white rounded-xl border border-gray-200 p-5">

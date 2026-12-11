@@ -68,7 +68,7 @@ export default async function AnalyticsPage() {
           { label: "Active applications", value: progressed.toLocaleString() },
           { label: "Average match score", value: avgScore === null ? "—" : `${Math.round(avgScore * 100)}%` },
         ].map((stat) => (
-          <div key={stat.label} className="rounded-xl border border-gray-200 bg-white p-5">
+          <div key={stat.label} className="pulse-glass rounded-xl border border-gray-200 bg-white p-5">
             <p className="text-sm text-gray-500">{stat.label}</p>
             <p className="mt-2 text-3xl font-bold text-gray-900">{stat.value}</p>
           </div>

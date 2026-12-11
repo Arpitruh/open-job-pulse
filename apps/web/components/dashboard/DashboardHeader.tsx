@@ -52,7 +52,7 @@ function SubscriptionBadge({ status, planName, trialDaysLeft }: Props["subscript
   if (status === "PAST_DUE") {
     return (
       <Link href="/settings/billing">
-        <Badge variant="danger" className="cursor-pointer hover:opacity-80 gap-1.5 animate-pulse">
+        <Badge variant="danger" className="cursor-pointer hover:opacity-80 gap-1.5">
           <AlertTriangle className="w-3 h-3" />
           Payment Failed
         </Badge>

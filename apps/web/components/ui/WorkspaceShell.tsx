@@ -7,6 +7,7 @@ import { signOut } from "next-auth/react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { LayoutDashboard, Search, Kanban, BrainCircuit, BarChart3, Settings, Shield, LogOut, ArrowLeft, Menu, X, PanelLeftClose, PanelLeftOpen, Users, Radio, FileText, Zap, ChevronRight, ArrowUpRight, Command, Moon, Sun, Bell, KeyRound, UserRound, CreditCard, ClipboardList } from "lucide-react";
 import PulseBrand from "./PulseBrand";
+import PulseColorField from "./PulseColorField";
 
 const primary = [
   { href: "/dashboard", label: "Overview", icon: LayoutDashboard, group: "Workspace" },
@@ -90,6 +91,7 @@ export default function WorkspaceShell({ children, header, isAdmin, adminMode = 
     </>;
   }
   return <div className={`pulse-workspace ${dark ? "dark pulse-dark" : ""} ${adminMode ? "pulse-admin" : ""}`}>
+    <PulseColorField/>
     <a href="#pulse-main" className="pulse-skip">Skip to content</a>
     <aside className={`pulse-sidebar ${compact ? "is-compact" : ""}`}>{navContent(compact)}</aside>
     <div className="pulse-workspace-body">
