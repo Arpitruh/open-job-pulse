@@ -15,6 +15,8 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
+  if (session.user.role === "ADMIN") return NextResponse.json({ error: "Admin access already includes unlimited credits and matching" }, { status: 409 });
+
   let body: z.infer<typeof Schema>;
   try {
     body = Schema.parse(await req.json());

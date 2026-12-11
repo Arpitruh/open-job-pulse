@@ -1,7 +1,7 @@
 "use client";
 
 import { Badge } from "@/components/ui/badge";
-import { Zap, Clock, AlertTriangle, XCircle } from "lucide-react";
+import { Zap, Clock, AlertTriangle, XCircle, Shield } from "lucide-react";
 import Link from "next/link";
 
 interface Props {
@@ -12,6 +12,7 @@ interface Props {
     trialDaysLeft: number | null;
   };
   creditBalance: number;
+  isAdmin?: boolean;
   /** Set for free-tier users: matches received this rolling week and the cap. */
   freeTier: { used: number; limit: number } | null;
 }
@@ -29,6 +30,7 @@ function FreeTierBadge({ used, limit }: { used: number; limit: number }) {
 }
 
 function SubscriptionBadge({ status, planName, trialDaysLeft }: Props["subscription"]) {
+  if (status === "ADMIN") return <Link href="/admin" className="inline-flex items-center gap-1.5 rounded-lg bg-purple-50 px-3 py-1.5 text-xs font-semibold text-purple-700"><Shield className="w-3.5 h-3.5" /> Administrator · Full access</Link>;
   if (status === "TRIALING") {
     return (
       <Link href="/settings/billing">
@@ -70,7 +72,7 @@ function SubscriptionBadge({ status, planName, trialDaysLeft }: Props["subscript
   return null;
 }
 
-export default function DashboardHeader({ user, subscription, creditBalance, freeTier }: Props) {
+export default function DashboardHeader({ user, subscription, creditBalance, freeTier, isAdmin = false }: Props) {
   return (
     <header className="bg-white border-b border-gray-200 px-6 py-3.5 flex items-center justify-between flex-shrink-0">
       {/* Left — subscription status */}
@@ -88,7 +90,7 @@ export default function DashboardHeader({ user, subscription, creditBalance, fre
         >
           <Zap className="w-3.5 h-3.5 text-blue-600" />
           <span className="text-sm font-semibold text-blue-700">
-            {creditBalance} credits
+            {isAdmin ? "Unlimited credits" : `${creditBalance} credits`}
           </span>
         </Link>
 
