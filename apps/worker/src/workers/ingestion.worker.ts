@@ -5,6 +5,7 @@ import { GreenhouseScraper } from "../scrapers/greenhouse.scraper";
 import { LeverScraper } from "../scrapers/lever.scraper";
 import { RssScraper } from "../scrapers/rss.scraper";
 import { WorkdayScraper } from "../scrapers/workday.scraper";
+import { AshbyScraper } from "../scrapers/ashby.scraper";
 import { RobotsDisallowedError } from "../scrapers/robots.checker";
 import type { RunScraperJob } from "@ojp/queue";
 import { errorMessage } from "@ojp/ai";
@@ -40,6 +41,8 @@ function buildScraper(config: BuildScraperInput) {
       return new RssScraper(scraperConfig);
     case "WORKDAY":
       return new WorkdayScraper(scraperConfig);
+    case "ASHBY":
+      return new AshbyScraper(scraperConfig);
     default:
       throw new Error(`Unknown adapter type: ${config.adapterType}`);
   }

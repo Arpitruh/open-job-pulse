@@ -38,6 +38,7 @@ const ADAPTER_TYPES = [
   { value: "LEVER", label: "Lever" },
   { value: "RSS_ATOM", label: "RSS / Atom Feed" },
   { value: "WORKDAY", label: "Workday" },
+  { value: "ASHBY", label: "Ashby" },
 ];
 
 const URL_PLACEHOLDERS: Record<string, string> = {
@@ -45,6 +46,7 @@ const URL_PLACEHOLDERS: Record<string, string> = {
   LEVER: "e.g. https://jobs.lever.co/netflix",
   RSS_ATOM: "e.g. https://weworkremotely.com/categories/remote-programming-jobs.rss",
   WORKDAY: "e.g. https://zeissgroup.wd3.myworkdayjobs.com/External?q=frontend",
+  ASHBY: "e.g. https://jobs.ashbyhq.com/Ashby",
 };
 
 export default function ScraperSettings({ scrapers, workspaceId }: Props) {

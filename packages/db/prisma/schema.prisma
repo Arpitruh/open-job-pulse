@@ -80,6 +80,7 @@ enum ScraperAdapterType {
   GREENHOUSE
   LEVER
   WORKDAY
+  ASHBY
   RSS_ATOM
   CUSTOM_PLUGIN
 }

@@ -12,7 +12,7 @@ import { z } from "zod";
 const CreateSchema = z.object({
   label: z.string().trim().min(1).max(100),
   // CUSTOM_PLUGIN has no worker adapter, so it cannot be proposed.
-  adapterType: z.enum(["GREENHOUSE", "LEVER", "RSS_ATOM", "WORKDAY"]),
+  adapterType: z.enum(["GREENHOUSE", "LEVER", "RSS_ATOM", "WORKDAY", "ASHBY"]),
   sourceUrl: z.string().url().max(2000),
   cronSchedule: z.enum(["0 */1 * * *", "0 */4 * * *", "0 */8 * * *", "0 8 * * *"]).default("0 */4 * * *"),
   workspaceId: z.string(),
@@ -34,6 +34,10 @@ export async function POST(req: NextRequest) {
   const urlError = publicHttpsUrlError(body.sourceUrl);
   if (urlError) {
     return NextResponse.json({ error: urlError }, { status: 400 });
+  }
+  // Ashby boards are read through Ashby's API, so only its own hosts make sense.
+  if (body.adapterType === "ASHBY" && !["jobs.ashbyhq.com", "api.ashbyhq.com"].includes(new URL(body.sourceUrl).hostname)) {
+    return NextResponse.json({ error: "Use an Ashby job board URL, e.g. https://jobs.ashbyhq.com/Ashby" }, { status: 400 });
   }
 
   // Verify user is member of workspace
