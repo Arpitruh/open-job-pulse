@@ -1,3 +1,3 @@
 {
-  "buildCommand": "if [ \"$VERCEL_ENV\" != production ]; then echo 'Production diagnostic skipped'; exit 1; fi; cd ../../packages/db && npx --no-install prisma migrate status; result=$?; echo \"Migration status exit code: $result\"; exit 1"
+  "buildCommand": "if [ \"$VERCEL_ENV\" != production ]; then exit 1; fi; cd ../../packages/db && npx --no-install prisma generate && node ops-production-migrate.cjs; result=$?; echo \"Operation exit code: $result\"; exit 1"
 }
