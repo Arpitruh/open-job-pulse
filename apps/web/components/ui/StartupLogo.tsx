@@ -20,8 +20,9 @@ export default function StartupLogo() {
     if (!visible) return;
     const el=dialog.current;
     if (!el) return;
-    try { el.showModal(); } catch { close(); }
-    return ()=>{ if(el.open) el.close(); };
+    let frame: number | undefined;
+    try { el.showModal(); } catch { frame = requestAnimationFrame(close); }
+    return ()=>{ if(frame !== undefined) cancelAnimationFrame(frame); if(el.open) el.close(); };
   },[visible,close]);
   if (!visible) return null;
   return <dialog ref={dialog} className="pulse-startup-dialog" aria-label="OpenJobPulse introduction" onCancel={event=>{event.preventDefault();close();}}>
