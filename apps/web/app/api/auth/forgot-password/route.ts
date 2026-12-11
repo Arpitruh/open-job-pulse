@@ -2,6 +2,7 @@ import { after, NextRequest, NextResponse } from "next/server";
 import { db } from "@ojp/db";
 import { Resend } from "resend";
 import crypto from "crypto";
+import { Redis } from "ioredis";
 import { notificationResetConfig, observeNotificationStatus, sendNotificationPasswordReset } from "@/lib/password-reset-email";
 
 export const maxDuration = 90;
@@ -12,6 +13,21 @@ export async function POST(req: NextRequest) {
   const email = typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
   if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     return NextResponse.json({ error: "Enter a valid email." }, { status: 400 });
+  }
+  if (!process.env.REDIS_URL) return NextResponse.json({ error: "Recovery unavailable." }, { status: 503 });
+  const redis = new Redis(process.env.REDIS_URL, { lazyConnect: true, connectTimeout: 2000, maxRetriesPerRequest: 1 });
+  try {
+    const key = "reset:" + crypto.createHash("sha256").update(email).digest("hex");
+    const ip = req.headers.get("x-real-ip") ?? req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown";
+    const ipKey = "reset-ip:" + crypto.createHash("sha256").update(ip).digest("hex");
+    const increment = "local n = redis.call('INCR', KEYS[1]); if n == 1 or redis.call('TTL', KEYS[1]) < 0 then redis.call('EXPIRE', KEYS[1], 900) end; return n";
+    const count = Number(await redis.eval(increment, 1, key));
+    const ipCount = Number(await redis.eval(increment, 1, ipKey));
+    if (count > 3 || ipCount > 10) return NextResponse.json({ error: "Too many requests." }, { status: 429 });
+  } catch {
+    return NextResponse.json({ error: "Recovery unavailable." }, { status: 503 });
+  } finally {
+    redis.disconnect();
   }
   const secret = process.env.PASSWORD_RESET_SECRET || process.env.NEXTAUTH_SECRET;
   let notificationConfig: ReturnType<typeof notificationResetConfig>;
