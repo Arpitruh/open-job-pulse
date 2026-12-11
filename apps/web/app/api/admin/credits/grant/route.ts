@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { db } from "@ojp/db";
+import { grantCreditsInTx } from "@ojp/ai";
 import { z } from "zod";
 
 const Schema = z.object({
@@ -22,45 +23,36 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Invalid input" }, { status: 400 });
   }
 
-  const profile = await db.userProfile.findUnique({
-    where: { userId: body.userId },
-    select: { creditBalance: true },
-  });
+  const adminId = session.user.id;
+  const adminEmail = session.user.email;
 
-  if (!profile) {
-    return NextResponse.json({ error: "User not found" }, { status: 404 });
-  }
+  // Grant and audit entry commit together; the balance update itself is atomic.
+  const newBalance = await db.$transaction(async (tx) => {
+    const balance = await grantCreditsInTx(tx, {
+      userId: body.userId,
+      amount: body.amount,
+      type: "ADMIN_GRANT",
+      description: `Admin credit grant by ${adminEmail}`,
+      metadata: { adminId },
+      countLifetime: true,
+    });
+    if (balance === null) return null;
 
-  const newBalance = profile.creditBalance + body.amount;
-
-  await db.$transaction([
-    db.userProfile.update({
-      where: { userId: body.userId },
+    await tx.adminAuditLog.create({
       data: {
-        creditBalance: newBalance,
-        creditsLifetime: { increment: body.amount },
-      },
-    }),
-    db.creditTransaction.create({
-      data: {
-        userId: body.userId,
-        type: "ADMIN_GRANT",
-        amount: body.amount,
-        balance: newBalance,
-        description: `Admin credit grant by ${session.user.email}`,
-        metadata: { adminId: session.user.id },
-      },
-    }),
-    db.adminAuditLog.create({
-      data: {
-        adminId: session.user.id,
+        adminId,
         action: "grant_credits",
         targetType: "user",
         targetId: body.userId,
-        metadata: { amount: body.amount, newBalance },
+        metadata: { amount: body.amount, newBalance: balance },
       },
-    }),
-  ]);
+    });
+    return balance;
+  });
+
+  if (newBalance === null) {
+    return NextResponse.json({ error: "User not found" }, { status: 404 });
+  }
 
   return NextResponse.json({ success: true, newBalance });
-}
+}

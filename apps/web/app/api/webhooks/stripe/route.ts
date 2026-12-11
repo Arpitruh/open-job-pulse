@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { stripe } from "@/lib/stripe";
-import { db } from "@ojp/db";
+import { db, Prisma } from "@ojp/db";
+import { grantCredits } from "@ojp/ai";
 import Stripe from "stripe";
 
 // App Router request.text() reads the raw webhook payload for signature verification.
@@ -47,7 +48,22 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Invalid signature" }, { status: 400 });
   }
 
-  console.log(`[Stripe Webhook] Event: ${event.type}`);
+  console.log(`[Stripe Webhook] Event: ${event.type} (${event.id})`);
+
+  // ── Idempotency: claim the event id before doing any work ──────────────
+  // Stripe delivers at least once. The primary key on event id makes the
+  // claim atomic, so a redelivered event is acknowledged without being
+  // applied a second time (e.g. granting top-up credits twice).
+  try {
+    await db.stripeWebhookEvent.create({ data: { id: event.id, type: event.type } });
+  } catch (err) {
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+      console.log(`[Stripe Webhook] Duplicate event ${event.id} ignored`);
+      return NextResponse.json({ received: true, duplicate: true });
+    }
+    console.error("[Stripe Webhook] Could not record event:", err);
+    return NextResponse.json({ error: "Temporary failure" }, { status: 500 });
+  }
 
   try {
     switch (event.type) {
@@ -194,21 +210,18 @@ export async function POST(req: NextRequest) {
       }
 
       // ── Credit top-up payment succeeded ─────────────────────────────────
-     case "payment_intent.succeeded": {
-  const paymentIntent = event.data.object as Stripe.PaymentIntent;
-  const { userId, credits } = paymentIntent.metadata;
-  const packId = paymentIntent.metadata["packId"] ?? "unknown";
+      case "payment_intent.succeeded": {
+        const paymentIntent = event.data.object as Stripe.PaymentIntent;
+        const { userId, credits } = paymentIntent.metadata;
+        const packId = paymentIntent.metadata["packId"] ?? "unknown";
+        const amount = Number.parseInt(credits ?? "", 10);
 
-  if (userId && credits) {
-    await grantTopupCredits(
-      userId,
-      parseInt(credits),
-      paymentIntent.id,
-      packId
-    );
-  }
-  break;
-}
+        // Subscription invoices also emit this event; only top-ups carry credits.
+        if (userId && Number.isInteger(amount) && amount > 0) {
+          await grantTopupCredits(userId, amount, paymentIntent.id, packId);
+        }
+        break;
+      }
 
       default:
         console.log(`[Stripe Webhook] Unhandled event: ${event.type}`);
@@ -216,9 +229,20 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ received: true });
   } catch (err: any) {
-    console.error("[Stripe Webhook] Handler error:", err.message);
-    // Always return 200 to Stripe — log the error separately
-    return NextResponse.json({ received: true, error: err.message });
+    // A missing local record will never appear on retry: keep the event
+    // marked as handled and acknowledge it so Stripe stops redelivering.
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2025") {
+      console.warn(`[Stripe Webhook] ${event.type} ${event.id}: no matching record, skipped`);
+      return NextResponse.json({ received: true, skipped: true });
+    }
+
+    // Anything else may be transient. Release the claim and return 500 so
+    // Stripe retries the event instead of the payment being silently lost.
+    console.error(`[Stripe Webhook] Handler error for ${event.id}:`, err?.message ?? err);
+    await db.stripeWebhookEvent.delete({ where: { id: event.id } }).catch((releaseErr) => {
+      console.error(`[Stripe Webhook] Could not release ${event.id}:`, releaseErr);
+    });
+    return NextResponse.json({ error: "Webhook handler failed" }, { status: 500 });
   }
 }
 
@@ -229,29 +253,13 @@ async function grantPlanCredits(
   amount: number,
   planName: string
 ) {
-  const profile = await db.userProfile.findUnique({
-    where: { userId },
-    select: { creditBalance: true },
+  await grantCredits({
+    userId,
+    amount,
+    type: "PLAN_GRANT",
+    description: `${planName} plan credit grant`,
+    countLifetime: true,
   });
-  if (!profile) return;
-
-  const newBalance = profile.creditBalance + amount;
-
-  await db.$transaction([
-    db.userProfile.update({
-      where: { userId },
-      data: { creditBalance: newBalance, creditsLifetime: { increment: amount } },
-    }),
-    db.creditTransaction.create({
-      data: {
-        userId,
-        type: "PLAN_GRANT",
-        amount,
-        balance: newBalance,
-        description: `${planName} plan credit grant`,
-      },
-    }),
-  ]);
 }
 
 async function grantTopupCredits(
@@ -260,30 +268,18 @@ async function grantTopupCredits(
   stripePaymentId: string,
   packId: string
 ) {
-  const profile = await db.userProfile.findUnique({
-    where: { userId },
-    select: { creditBalance: true },
+  const balance = await grantCredits({
+    userId,
+    amount,
+    type: "TOPUP_PURCHASE",
+    description: `Credit top-up purchase`,
+    metadata: { stripePaymentId, packId },
+    countLifetime: true,
   });
-  if (!profile) return;
-
-  const newBalance = profile.creditBalance + amount;
-
-  await db.$transaction([
-    db.userProfile.update({
-      where: { userId },
-      data: { creditBalance: newBalance, creditsLifetime: { increment: amount } },
-    }),
-    db.creditTransaction.create({
-      data: {
-        userId,
-        type: "TOPUP_PURCHASE",
-        amount,
-        balance: newBalance,
-        description: `Credit top-up purchase`,
-        metadata: { stripePaymentId, packId },
-      },
-    }),
-  ]);
+  if (balance === null) {
+    // Paid but no profile: surface loudly rather than dropping the purchase.
+    console.error(`[Stripe Webhook] Top-up ${stripePaymentId} paid for unknown user ${userId}`);
+  }
 }
 
 async function sendTrialEndingEmail(email: string) {

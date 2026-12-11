@@ -1,4 +1,4 @@
-import { db } from "@ojp/db";
+import { db, Prisma, type CreditTransactionType } from "@ojp/db";
 
 export const CREDIT_COSTS = {
   COVER_LETTER_GENERATE: 10,
@@ -11,6 +11,17 @@ export const CREDIT_COSTS = {
 
 export type CreditFeature = keyof typeof CREDIT_COSTS;
 
+type Tx = Prisma.TransactionClient;
+
+// Every balance change below is a single atomic UPDATE on the profile row, so
+// concurrent requests can no longer read the same balance and overwrite each
+// other (double spending, or lost grants and refunds). The ledger row records
+// the balance returned by that same UPDATE.
+
+/**
+ * Deduct the cost of a feature if, and only if, the balance covers it.
+ * The balance check and the deduction happen in one conditional UPDATE.
+ */
 export async function checkAndDeductCredits(
   userId: string,
   feature: CreditFeature,
@@ -18,43 +29,94 @@ export async function checkAndDeductCredits(
 ): Promise<{ success: boolean; balance: number; error?: string }> {
   const cost = CREDIT_COSTS[feature];
 
-  const profile = await db.userProfile.findUnique({
-    where: { userId },
-    select: { creditBalance: true },
-  });
+  return db.$transaction(async (tx) => {
+    const { count } = await tx.userProfile.updateMany({
+      where: { userId, creditBalance: { gte: cost } },
+      data: { creditBalance: { decrement: cost } },
+    });
 
-  if (!profile) {
-    return { success: false, balance: 0, error: "Profile not found" };
-  }
+    if (count === 0) {
+      const profile = await tx.userProfile.findUnique({
+        where: { userId },
+        select: { creditBalance: true },
+      });
+      if (!profile) {
+        return { success: false, balance: 0, error: "Profile not found" };
+      }
+      return {
+        success: false,
+        balance: profile.creditBalance,
+        error: `Insufficient credits. Need ${cost}, have ${profile.creditBalance}`,
+      };
+    }
 
-  if (profile.creditBalance < cost) {
-    return {
-      success: false,
-      balance: profile.creditBalance,
-      error: `Insufficient credits. Need ${cost}, have ${profile.creditBalance}`,
-    };
-  }
-
-  const newBalance = profile.creditBalance - cost;
-
-  await db.$transaction([
-    db.userProfile.update({
+    // The row stays locked by this transaction, so this reads our own update.
+    const { creditBalance } = await tx.userProfile.findUniqueOrThrow({
       where: { userId },
-      data: { creditBalance: newBalance },
-    }),
-    db.creditTransaction.create({
+      select: { creditBalance: true },
+    });
+
+    await tx.creditTransaction.create({
       data: {
         userId,
         type: "FEATURE_DEDUCT",
         amount: -cost,
-        balance: newBalance,
+        balance: creditBalance,
         description,
         metadata: { feature, cost },
       },
-    }),
-  ]);
+    });
 
-  return { success: true, balance: newBalance };
+    return { success: true, balance: creditBalance };
+  });
+}
+
+export interface CreditGrant {
+  userId: string;
+  amount: number;
+  type: Exclude<CreditTransactionType, "FEATURE_DEDUCT">;
+  description: string;
+  metadata?: Prisma.InputJsonValue;
+  /** Count towards creditsLifetime (true for purchases and grants, false for refunds). */
+  countLifetime?: boolean;
+}
+
+/**
+ * Add credits inside an existing transaction. Returns the new balance, or
+ * null when the user has no profile.
+ */
+export async function grantCreditsInTx(tx: Tx, grant: CreditGrant): Promise<number | null> {
+  const { count } = await tx.userProfile.updateMany({
+    where: { userId: grant.userId },
+    data: {
+      creditBalance: { increment: grant.amount },
+      ...(grant.countLifetime ? { creditsLifetime: { increment: grant.amount } } : {}),
+    },
+  });
+  if (count === 0) return null;
+
+  const { creditBalance } = await tx.userProfile.findUniqueOrThrow({
+    where: { userId: grant.userId },
+    select: { creditBalance: true },
+  });
+
+  await tx.creditTransaction.create({
+    data: {
+      userId: grant.userId,
+      type: grant.type,
+      amount: grant.amount,
+      balance: creditBalance,
+      description: grant.description,
+      ...(grant.metadata !== undefined ? { metadata: grant.metadata } : {}),
+    },
+  });
+
+  return creditBalance;
+}
+
+/** Add credits atomically. Returns the new balance, or null when the user has no profile. */
+export async function grantCredits(grant: CreditGrant): Promise<number | null> {
+  return db.$transaction((tx) => grantCreditsInTx(tx, grant));
 }
 
 export async function refundCredits(
@@ -62,27 +124,5 @@ export async function refundCredits(
   amount: number,
   description: string
 ): Promise<void> {
-  const profile = await db.userProfile.findUnique({
-    where: { userId },
-    select: { creditBalance: true },
-  });
-  if (!profile) return;
-
-  const newBalance = profile.creditBalance + amount;
-
-  await db.$transaction([
-    db.userProfile.update({
-      where: { userId },
-      data: { creditBalance: newBalance },
-    }),
-    db.creditTransaction.create({
-      data: {
-        userId,
-        type: "REFUND",
-        amount,
-        balance: newBalance,
-        description,
-      },
-    }),
-  ]);
+  await grantCredits({ userId, amount, type: "REFUND", description, countLifetime: false });
 }

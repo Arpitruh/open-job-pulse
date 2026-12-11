@@ -243,6 +243,16 @@ model Subscription {
   @@map("subscriptions")
 }
 
+// Stripe webhook events already handled. The event id is the primary key, so
+// a redelivered event is detected atomically and never applied twice.
+model StripeWebhookEvent {
+  id          String   @id // Stripe event id (evt_...)
+  type        String
+  processedAt DateTime @default(now())
+
+  @@map("stripe_webhook_events")
+}
+
 model CreditPack {
   id            String   @id @default(cuid())
   name          String   // "Starter Pack"
@@ -501,4 +511,4 @@ model AdminAuditLog {
   @@index([adminId])
   @@index([targetType, targetId])
   @@map("admin_audit_logs")
-}
+}
