@@ -142,6 +142,19 @@ async function main() {
         await tx.workspaceMember.create({data:{workspaceId:workspace.id,userId:admin.id,role:'owner'}});
       },{isolationLevel:'Serializable'});
       console.log('OJP_ADMIN_PROVISIONED: configured admin created; no password set');
+    }else if(summary.count.admins===0 && summary.rows.length===1 && summary.rows[0].role==='USER' && !summary.rows[0].has_linkedin){
+      // Owner explicitly designated the exact configured email after confirming
+      // the account exists. Preserve all data and the current password hash.
+      await db.$transaction(async tx=>{
+        const adminCount=await tx.user.count({where:{role:'ADMIN'}});
+        const matches=await tx.user.findMany({where:{email:{equals:email,mode:'insensitive'}},select:{id:true,role:true,linkedinId:true}});
+        const blocked=await tx.blockedIdentity.findUnique({where:{emailHash},select:{id:true}});
+        if(adminCount!==0||matches.length!==1||matches[0].role!=='USER'||matches[0].linkedinId!==null||blocked)throw Error('Admin promotion precondition changed; no account changed');
+        const updated=await tx.user.updateMany({where:{id:matches[0].id,role:'USER',linkedinId:null},data:{role:'ADMIN'}});
+        if(updated.count!==1)throw Error('Admin promotion did not match one account');
+        await tx.adminAuditLog.create({data:{adminId:'system:owner-authorized-recovery',action:'ADMIN_ROLE_GRANTED',targetType:'user',targetId:matches[0].id,metadata:{previousRole:'USER',newRole:'ADMIN',reason:'Owner-designated admin recovery'}}});
+      },{isolationLevel:'Serializable'});
+      console.log('OJP_ADMIN_PROMOTED: existing configured account promoted; password and data preserved');
     }else if(summary.rows.length!==1||summary.rows[0].role!=='ADMIN'){
       throw Error('Admin account target is ambiguous; no account changes made');
     }else console.log('OJP_ADMIN_EXISTS: configured admin already present; no account changes made');
