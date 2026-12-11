@@ -194,6 +194,19 @@ cd apps/web && npm run dev
 cd apps/worker && npm run dev
 ```
 
+### Running tests
+
+```bash
+# Unit tests (no services needed). Database suites are skipped.
+npm test
+
+# Include the database integration tests (credits, embeddings, matching).
+# Point TEST_DATABASE_URL at a migrated Postgres with pgvector — never production.
+TEST_DATABASE_URL=postgresql://ojp_admin:dev_password@localhost:5432/openjobpulse_test npm test
+```
+
+The matching tests download the local MiniLM model (~23 MB) on first run. CI runs the same suite against a `pgvector/pgvector:pg16` service.
+
 ---
 
 ## 🔑 Environment Variables

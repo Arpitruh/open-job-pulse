@@ -39,3 +39,49 @@ jobs:
         run: npm run type-check --workspace=@ojp/worker
       - name: Build background worker
         run: npm run build --workspace=@ojp/worker
+
+  test:
+    name: Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: ojp_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci -d ojp_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://ci:ci@localhost:5432/ojp_test
+      DIRECT_URL: postgresql://ci:ci@localhost:5432/ojp_test
+      # Enables the database integration tests (credits, embeddings, matching).
+      TEST_DATABASE_URL: postgresql://ci:ci@localhost:5432/ojp_test
+      MODEL_CACHE_DIR: ${{ github.workspace }}/.model_cache
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Install dependencies
+        run: npm ci --onnxruntime-node-install-cuda=skip
+      - name: Generate Prisma client
+        run: npm run db:generate --workspace=@ojp/db
+      - name: Apply migrations to a fresh database
+        run: npm run db:migrate:prod
+      - name: Cache embedding model
+        uses: actions/cache@v4
+        with:
+          path: .model_cache
+          key: minilm-l6-v2-q8-v1
+      - name: Run tests
+        run: npm test
