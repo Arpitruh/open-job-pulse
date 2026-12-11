@@ -8,6 +8,10 @@ import { cookies, headers } from "next/headers";
 import { getToken } from "next-auth/jwt";
 import { consumeOAuthIntent } from "@/lib/oauth-intent";
 
+function emailHashOf(email: string): string {
+  return crypto.createHash("sha256").update(email.trim().toLowerCase()).digest("hex");
+}
+
 export const authOptions: NextAuthOptions = {
   session: { strategy: "jwt" },
   pages: {
@@ -32,6 +36,14 @@ export const authOptions: NextAuthOptions = {
 
         const valid = await verify(user.passwordHash, credentials.password);
         if (!valid) return null;
+
+        // Banned accounts must not sign in with a password either
+        // (previously only the LinkedIn flow checked BlockedIdentity).
+        const blocked = await db.blockedIdentity.findUnique({
+          where: { emailHash: emailHashOf(user.email) },
+          select: { id: true },
+        });
+        if (blocked) return null;
 
         return {
           id: user.id,
@@ -226,9 +238,15 @@ export const authOptions: NextAuthOptions = {
       if (token.id) {
         const current = await db.user.findUnique({
           where: { id: token.id as string },
-          select: { role: true, identityLockedAt: true, linkedinId: true, passwordHash: true },
+          select: { email: true, role: true, identityLockedAt: true, linkedinId: true, passwordHash: true },
         });
         if (!current) { token.id = ""; return token; }
+        // End existing sessions of banned users on their next request.
+        const blocked = await db.blockedIdentity.findUnique({
+          where: { emailHash: emailHashOf(current.email) },
+          select: { id: true },
+        });
+        if (blocked) { token.id = ""; token.role = "USER"; return token; }
         const passwordFingerprint = crypto.createHash("sha256").update(current.passwordHash ?? "").digest("hex");
         if (!user && token.passwordFingerprint !== passwordFingerprint) {
           token.id = "";

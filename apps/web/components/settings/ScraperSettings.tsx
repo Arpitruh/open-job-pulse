@@ -39,6 +39,13 @@ const ADAPTER_TYPES = [
   { value: "WORKDAY", label: "Workday" },
 ];
 
+const URL_PLACEHOLDERS: Record<string, string> = {
+  GREENHOUSE: "e.g. https://boards.greenhouse.io/stripe",
+  LEVER: "e.g. https://jobs.lever.co/netflix",
+  RSS_ATOM: "e.g. https://weworkremotely.com/categories/remote-programming-jobs.rss",
+  WORKDAY: "e.g. https://zeissgroup.wd3.myworkdayjobs.com/External?q=frontend",
+};
+
 export default function ScraperSettings({ scrapers, workspaceId }: Props) {
   const router = useRouter();
   const [adding, setAdding] = useState(false);
@@ -155,7 +162,7 @@ export default function ScraperSettings({ scrapers, workspaceId }: Props) {
             </label>
             <input
               type="url"
-              placeholder="e.g. https://boards.greenhouse.io/stripe"
+              placeholder={URL_PLACEHOLDERS[form.adapterType] ?? URL_PLACEHOLDERS.GREENHOUSE}
               value={form.sourceUrl}
               onChange={(e) => setForm({ ...form, sourceUrl: e.target.value })}
               className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"

@@ -1,14 +1,30 @@
-import axios, { AxiosInstance } from "axios";
+import axios, { type AxiosInstance, type AxiosRequestConfig, type AxiosResponse } from "axios";
 import { db } from "@ojp/db";
 import { checkRobots } from "./robots.checker";
 import crypto from "crypto";
+import {
+  detectWorkMode,
+  parseSalary,
+  toValidDate,
+  type SalaryRange,
+  type WorkMode,
+} from "./text.utils";
+
+export const SCRAPER_USER_AGENT = "OpenJobPulse/1.0 (+https://openjobpulse.com/bot)";
+/** Product token matched against robots.txt User-agent groups. */
+const ROBOTS_AGENT_TOKEN = "OpenJobPulse";
+
+/** Postings older than this (by postedAt) are skipped. Override with SCRAPER_MAX_AGE_DAYS. */
+const MAX_AGE_DAYS = Number(process.env.SCRAPER_MAX_AGE_DAYS ?? 60);
+const DESCRIPTION_LIMIT = 20_000;
+const DB_BATCH = 200;
 
 export interface RawJobListing {
   externalId: string;
   companyName: string;
   jobTitle: string;
   locationRaw: string;
-  workMode: "REMOTE" | "HYBRID" | "ON_SITE";
+  workMode: WorkMode;
   baseSalaryMin?: number;
   baseSalaryMax?: number;
   currency?: string;
@@ -32,20 +48,28 @@ export interface ScraperConfig {
   maxRetries: number;
 }
 
+export interface ScrapeResult {
+  ingested: number;
+  skipped: number;
+  stale: number;
+  errors: number;
+  listingIds: string[];
+}
+
 export abstract class BaseScraper {
   protected config: ScraperConfig;
   protected http: AxiosInstance;
   protected sourcePortal: string;
+  private lastRequestAt = 0;
 
   constructor(config: ScraperConfig, sourcePortal: string) {
     this.config = config;
     this.sourcePortal = sourcePortal;
     this.http = axios.create({
-      timeout: 15_000,
+      timeout: 20_000,
       headers: {
-        "User-Agent":
-          "OpenJobPulse/1.0 (+https://openjobpulse.com/bot)",
-        Accept: "application/json, text/html",
+        "User-Agent": SCRAPER_USER_AGENT,
+        Accept: "application/json, text/html;q=0.9, */*;q=0.8",
       },
     });
   }
@@ -54,160 +78,200 @@ export abstract class BaseScraper {
   abstract fetch(): Promise<RawJobListing[]>;
   abstract normalize(raw: any): RawJobListing;
 
-  // Utility: compute SHA-256 content hash for deduplication
-  protected computeHash(
-    companyName: string,
-    jobTitle: string,
-    description: string
-  ): string {
+  // ── Helpers available to adapters ─────────────────────────────────────────
+
+  /** SHA-256 content hash used for de-duplication. */
+  protected computeHash(companyName: string, jobTitle: string, description: string): string {
     const normalized = [
       companyName.toLowerCase().trim(),
       jobTitle.toLowerCase().trim(),
-      description.slice(0, 500).toLowerCase().trim(),
+      description.replace(/\s+/g, " ").slice(0, 500).toLowerCase().trim(),
     ].join("|");
     return crypto.createHash("sha256").update(normalized).digest("hex");
   }
 
-  // Utility: parse work mode from text
-  protected detectWorkMode(text: string): "REMOTE" | "HYBRID" | "ON_SITE" {
-    const lower = text.toLowerCase();
-    if (lower.includes("remote") && lower.includes("hybrid")) return "HYBRID";
-    if (lower.includes("remote")) return "REMOTE";
-    if (lower.includes("hybrid")) return "HYBRID";
-    if (lower.includes("on-site") || lower.includes("onsite") || lower.includes("in office"))
-      return "ON_SITE";
-    return "REMOTE";
+  protected detectWorkMode(locationText: string, description = "", hint?: string | null): WorkMode {
+    return detectWorkMode(locationText, description, hint);
   }
 
-  // Utility: parse salary from text
-  protected parseSalary(text: string): {
-  min?: number;
-  max?: number;
-  currency?: string;
-} {
-  const patterns = [
-    /\$(\d{2,3})[kK]\s*[-–]\s*\$?(\d{2,3})[kK]/,
-    /(\d{3},\d{3})\s*[-–]\s*(\d{3},\d{3})/,
-    /\$(\d{2,3})[kK]/,
-  ];
-
-  for (const pattern of patterns) {
-    const match = text.match(pattern);
-    if (match) {
-      const raw1 = match[1];
-      const raw2 = match[2];
-      if (!raw1) continue;
-
-      const cleaned1 = raw1.replace(",", "");
-      const min = parseInt(cleaned1) * (cleaned1.length <= 3 ? 1000 : 1);
-
-      let max: number | undefined;
-      if (raw2) {
-        const cleaned2 = raw2.replace(",", "");
-        max = parseInt(cleaned2) * (cleaned2.length <= 3 ? 1000 : 1);
-      }
-
-      return { min, max, currency: "USD" };
-    }
+  protected parseSalary(text: string): SalaryRange {
+    return parseSalary(text);
   }
-  return {};
-}
-  // Utility: rate-limited sleep
+
   protected async sleep(ms: number): Promise<void> {
     return new Promise((resolve) => setTimeout(resolve, ms));
   }
 
-  // Utility: retry with backoff
-  protected async withRetry<T>(
-    fn: () => Promise<T>,
-    retries = 3
-  ): Promise<T> {
-    for (let i = 0; i < retries; i++) {
+  /** Minimum gap between HTTP requests, from the scraper's requestsPerMin and delayMs. */
+  private get minRequestGapMs(): number {
+    const perMin = Math.max(1, this.config.requestsPerMin || 10);
+    return Math.max(this.config.delayMs || 0, Math.ceil(60_000 / perMin));
+  }
+
+  private async throttle(): Promise<void> {
+    const wait = this.lastRequestAt + this.minRequestGapMs - Date.now();
+    if (wait > 0) await this.sleep(wait);
+    this.lastRequestAt = Date.now();
+  }
+
+  private parseRetryAfter(value: unknown): number | undefined {
+    if (typeof value !== "string" && typeof value !== "number") return undefined;
+    const seconds = Number(value);
+    if (Number.isFinite(seconds)) return Math.min(120_000, Math.max(0, seconds * 1000));
+    const date = Date.parse(String(value));
+    return Number.isNaN(date) ? undefined : Math.min(120_000, Math.max(0, date - Date.now()));
+  }
+
+  /**
+   * Rate-limited HTTP request with retries. Rate limiting applies to every
+   * request (previously the sleep ran per DB insert, which slowed ingestion
+   * without protecting the source). Retries only network errors, 429 and 5xx,
+   * honours Retry-After, and uses the scraper's configured maxRetries.
+   */
+  protected async request<T = unknown>(cfg: AxiosRequestConfig): Promise<AxiosResponse<T>> {
+    const maxAttempts = Math.max(1, (this.config.maxRetries ?? 3) + 1);
+    for (let attempt = 1; ; attempt++) {
+      await this.throttle();
+      try {
+        return await this.http.request<T>(cfg);
+      } catch (err) {
+        if (!axios.isAxiosError(err)) throw err;
+        const status = err.response?.status;
+        const retryable = status === undefined || status === 429 || status >= 500;
+        if (!retryable || attempt >= maxAttempts) throw err;
+        const retryAfter = this.parseRetryAfter(err.response?.headers?.["retry-after"]);
+        const backoff = Math.min(30_000, 1000 * 2 ** (attempt - 1)) + Math.floor(Math.random() * 250);
+        const wait = retryAfter ?? backoff;
+        console.warn(
+          `[${this.sourcePortal}] ${cfg.method ?? "GET"} ${cfg.url} failed (${status ?? err.code}); retry ${attempt}/${maxAttempts - 1} in ${wait}ms`
+        );
+        await this.sleep(wait);
+      }
+    }
+  }
+
+  /** Generic retry wrapper for non-axios calls. */
+  protected async withRetry<T>(fn: () => Promise<T>, retries = this.config.maxRetries + 1): Promise<T> {
+    const attempts = Math.max(1, retries);
+    for (let i = 0; i < attempts; i++) {
       try {
         return await fn();
       } catch (err: any) {
-        if (i === retries - 1) throw err;
+        if (i === attempts - 1) throw err;
         const wait = Math.pow(2, i) * 1000;
-        console.warn(`[Scraper] Retry ${i + 1}/${retries} after ${wait}ms: ${err.message}`);
+        console.warn(`[${this.sourcePortal}] Retry ${i + 1}/${attempts - 1} after ${wait}ms: ${err.message}`);
         await this.sleep(wait);
       }
     }
     throw new Error("Max retries exceeded");
   }
 
-  // Main run method — called by worker
-  async run(): Promise<{
-    ingested: number;
-    skipped: number;
-    errors: number;
-    listingIds: string[];
-  }> {
-    // Check robots.txt
-    await checkRobots(this.config.sourceUrl);
+  // ── Main run method — called by the ingestion worker ──────────────────────
+
+  async run(): Promise<ScrapeResult> {
+    await checkRobots(this.config.sourceUrl, ROBOTS_AGENT_TOKEN);
 
     console.log(`[${this.sourcePortal}] Starting scrape: ${this.config.sourceUrl}`);
 
-    let ingested = 0;
-    let skipped = 0;
-    let errors = 0;
-    const listingIds: string[] = [];
+    const result: ScrapeResult = { ingested: 0, skipped: 0, stale: 0, errors: 0, listingIds: [] };
+    const fetched = await this.fetch();
+    console.log(`[${this.sourcePortal}] Fetched ${fetched.length} raw listings`);
 
-    const listings = await this.fetch();
-    console.log(`[${this.sourcePortal}] Fetched ${listings.length} raw listings`);
+    const cutoff = MAX_AGE_DAYS > 0 ? Date.now() - MAX_AGE_DAYS * 86_400_000 : 0;
 
-    for (const raw of listings) {
-      try {
-        const contentHash = this.computeHash(
-          raw.companyName,
-          raw.jobTitle,
-          raw.descriptionRaw
-        );
+    // Clean up, drop stale/invalid rows and de-duplicate within this run.
+    const seen = new Set<string>();
+    const candidates: NormalizedListing[] = [];
+    for (const raw of fetched) {
+      if (!raw.jobTitle?.trim() || !raw.applyUrl?.trim()) {
+        result.errors++;
+        continue;
+      }
+      const postedAt = toValidDate(raw.postedAt);
+      if (postedAt && cutoff && postedAt.getTime() < cutoff) {
+        result.stale++;
+        continue;
+      }
+      const descriptionRaw = (raw.descriptionRaw ?? "").slice(0, DESCRIPTION_LIMIT);
+      const contentHash = this.computeHash(raw.companyName, raw.jobTitle, descriptionRaw);
+      if (seen.has(contentHash) || seen.has(raw.applyUrl)) {
+        result.skipped++;
+        continue;
+      }
+      seen.add(contentHash);
+      seen.add(raw.applyUrl);
+      candidates.push({
+        ...raw,
+        jobTitle: raw.jobTitle.trim(),
+        companyName: raw.companyName.trim() || this.config.label,
+        locationRaw: raw.locationRaw?.trim() || "Not specified",
+        descriptionRaw,
+        postedAt,
+        contentHash,
+        sourcePortal: this.sourcePortal,
+      });
+    }
 
-        // Dedup check
-        const existing = await db.jobListing.findUnique({
-          where: { contentHash },
-          select: { id: true },
-        });
+    // Batched de-duplication against the DB — one query per 200 listings
+    // instead of one per listing. Matching on applyUrl as well as contentHash
+    // stops a re-ingest when a company edits a description.
+    for (let i = 0; i < candidates.length; i += DB_BATCH) {
+      const batch = candidates.slice(i, i + DB_BATCH);
+      const existing = await db.jobListing.findMany({
+        where: {
+          OR: [
+            { contentHash: { in: batch.map((c) => c.contentHash) } },
+            { applyUrl: { in: batch.map((c) => c.applyUrl) } },
+          ],
+        },
+        select: { contentHash: true, applyUrl: true },
+      });
+      const known = new Set<string>();
+      for (const e of existing) {
+        known.add(e.contentHash);
+        known.add(e.applyUrl);
+      }
 
-        if (existing) {
-          skipped++;
+      for (const listing of batch) {
+        if (known.has(listing.contentHash) || known.has(listing.applyUrl)) {
+          result.skipped++;
           continue;
         }
-
-        // Store listing
-        const created = await db.jobListing.create({
-          data: {
-            contentHash,
-            companyName: raw.companyName,
-            jobTitle: raw.jobTitle,
-            locationRaw: raw.locationRaw,
-            workMode: raw.workMode,
-            baseSalaryMin: raw.baseSalaryMin,
-            baseSalaryMax: raw.baseSalaryMax,
-            currency: raw.currency ?? "USD",
-            applyUrl: raw.applyUrl,
-            sourcePortal: this.sourcePortal,
-            descriptionRaw: raw.descriptionRaw,
-            postedAt: raw.postedAt,
-          },
-        });
-
-        listingIds.push(created.id);
-        ingested++;
-
-        // Rate limiting
-        const delayMs = (60_000 / this.config.requestsPerMin);
-        await this.sleep(delayMs);
-      } catch (err: any) {
-        console.error(`[${this.sourcePortal}] Error processing listing:`, err.message);
-        errors++;
+        try {
+          const created = await db.jobListing.create({
+            data: {
+              contentHash: listing.contentHash,
+              companyName: listing.companyName,
+              jobTitle: listing.jobTitle,
+              locationRaw: listing.locationRaw,
+              workMode: listing.workMode,
+              baseSalaryMin: listing.baseSalaryMin,
+              baseSalaryMax: listing.baseSalaryMax,
+              currency: listing.currency ?? "USD",
+              applyUrl: listing.applyUrl,
+              sourcePortal: listing.sourcePortal,
+              descriptionRaw: listing.descriptionRaw,
+              postedAt: listing.postedAt,
+            },
+            select: { id: true },
+          });
+          result.listingIds.push(created.id);
+          result.ingested++;
+        } catch (err: any) {
+          // A concurrent run inserted the same listing first — not an error.
+          if (err?.code === "P2002") {
+            result.skipped++;
+            continue;
+          }
+          console.error(`[${this.sourcePortal}] Error saving "${listing.jobTitle}":`, err?.message);
+          result.errors++;
+        }
       }
     }
 
     console.log(
-      `[${this.sourcePortal}] Done: ${ingested} ingested, ${skipped} skipped, ${errors} errors`
+      `[${this.sourcePortal}] Done: ${result.ingested} ingested, ${result.skipped} duplicates, ${result.stale} stale, ${result.errors} errors`
     );
-
-    return { ingested, skipped, errors, listingIds };
+    return result;
   }
 }
