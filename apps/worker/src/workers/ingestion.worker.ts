@@ -4,6 +4,7 @@ import { db } from "@ojp/db";
 import { GreenhouseScraper } from "../scrapers/greenhouse.scraper";
 import { LeverScraper } from "../scrapers/lever.scraper";
 import { RssScraper } from "../scrapers/rss.scraper";
+import { WorkdayScraper } from "../scrapers/workday.scraper";
 import { RobotsDisallowedError } from "../scrapers/robots.checker";
 import type { RunScraperJob } from "@ojp/queue";
 
@@ -25,6 +26,8 @@ function buildScraper(config: any) {
       return new LeverScraper(scraperConfig);
     case "RSS_ATOM":
       return new RssScraper(scraperConfig);
+    case "WORKDAY":
+      return new WorkdayScraper(scraperConfig);
     default:
       throw new Error(`Unknown adapter type: ${config.adapterType}`);
   }
@@ -63,7 +66,7 @@ export const ingestionWorker = new Worker(
         maxRetries: scraperConfig.maxRetries,
       });
 
-      const { ingested, skipped, errors, listingIds } = await scraper.run();
+      const { ingested, skipped, stale, errors, listingIds } = await scraper.run();
 
       // Mark success
       await db.scraperConfig.update({
@@ -87,7 +90,7 @@ export const ingestionWorker = new Worker(
       }
 
       console.log(
-        `[Ingestion] ${scraperConfig.label}: +${ingested} listings, ${skipped} dupes, ${errors} errors`
+        `[Ingestion] ${scraperConfig.label}: +${ingested} listings, ${skipped} dupes, ${stale} stale, ${errors} errors`
       );
     } catch (err: any) {
       const isBotBlocked = err instanceof RobotsDisallowedError;

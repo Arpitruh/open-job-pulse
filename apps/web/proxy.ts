@@ -2,7 +2,10 @@ import { getToken } from "next-auth/jwt";
 import { NextRequest, NextResponse } from "next/server";
 
 export async function proxy(req: NextRequest) {
-  const token = await getToken({ req, secret: process.env.NEXTAUTH_SECRET });
+  const raw = await getToken({ req, secret: process.env.NEXTAUTH_SECRET });
+  // A token whose id was cleared (deleted or banned user) counts as signed out;
+  // otherwise /login and /dashboard would redirect to each other forever.
+  const token = raw?.id ? raw : null;
   const { pathname } = req.nextUrl;
 
   // ── Admin route guard ─────────────────────────────────────────
