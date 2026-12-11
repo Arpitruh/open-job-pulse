@@ -60,9 +60,7 @@ and retries. OpenJobPulse's BullMQ worker retries submission failures.
   `delivered: false`. It is **not** proof of email delivery.
 - No fallback to Resend is used for digests; provider configuration errors
   should surface rather than silently selecting a paid transport.
-- Only email digests are migrated in this change. Telegram and existing
-  app-specific webhooks remain unchanged. Welcome, password reset and other
-  transactional emails require separately defined templates and integration.
+- Job-match digests, registration welcome events and configured password resets use Notification Service. Telegram and existing app-specific webhooks remain unchanged.
 - The worker needs to be hosted continuously; Vercel's web deployment does
   not run these BullMQ consumers.
 
@@ -80,3 +78,7 @@ supplied, the existing Resend configuration remains the mail transport.
 Test delivery before production rollout: the provider's queued status is not
 proof of email delivery. Links retain their existing HMAC and password-hash
 binding. Notification requests expire with the reset token.
+
+## Registration welcome email
+
+After account creation commits, the web application calls `POST /api/v1/notifications/events/user.registered` with `userId`, `email` and `name`. Configure a published welcome template, `dashboardUrl` and `welcomeEnabled` for the OpenJobPulse application. Welcome delivery failure does not roll back registration. Verify a real welcome email and password reset before rollout. The existing Resend fallback for recovery is retained.

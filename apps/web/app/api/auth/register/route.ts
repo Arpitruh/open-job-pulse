@@ -3,6 +3,7 @@ import { z } from "zod";
 import { hash } from "argon2";
 import crypto from "crypto";
 import { db } from "@ojp/db";
+import { isNotificationServiceConfigured, sendRegistrationWelcomeEvent } from "@/lib/notification-service";
 
 const RegisterSchema = z.object({
   fullName: z.string().min(2).max(100),
@@ -109,6 +110,15 @@ export async function POST(req: NextRequest) {
 
       return newUser;
     });
+
+    // Welcome notification runs only after the account transaction commits.
+    if (isNotificationServiceConfigured()) {
+      try {
+        await sendRegistrationWelcomeEvent(user.id, user.email, fullName);
+      } catch {
+        console.error("[Register] Welcome notification was not accepted");
+      }
+    }
 
     return NextResponse.json(
       {
