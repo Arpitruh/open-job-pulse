@@ -21,9 +21,10 @@ interface Props {
   initialMatches: JobMatch[];
   hasAiKey: boolean;
   creditBalance: number;
+  isAdmin?: boolean;
 }
 
-export default function Board({ initialMatches, hasAiKey, creditBalance }: Props) {
+export default function Board({ initialMatches, hasAiKey, creditBalance, isAdmin = false }: Props) {
   const { matches, loading, updateStatus, updateNotes, syncStatus, addMatch, setFollowUp, getColumn } =
     useKanban(initialMatches);
 
@@ -124,6 +125,7 @@ export default function Board({ initialMatches, hasAiKey, creditBalance }: Props
           onFollowUpSaved={setFollowUp}
           hasAiKey={hasAiKey}
           creditBalance={creditBalance}
+          isAdmin={isAdmin}
         />
       )}
     </div>

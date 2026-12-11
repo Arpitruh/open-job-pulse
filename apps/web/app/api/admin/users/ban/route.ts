@@ -9,7 +9,7 @@ import { errorMessage } from "@ojp/ai";
 
 const Schema = z.object({
   userId: z.string(),
-  reason: z.string(),
+  reason: z.string().trim().min(1).max(300),
 });
 
 function hashIdentifier(value: string): string {
@@ -36,6 +36,10 @@ export async function POST(req: NextRequest) {
 
   if (!user) {
     return NextResponse.json({ error: "User not found" }, { status: 404 });
+  }
+
+  if (user.role === "ADMIN" || user.id === session.user.id) {
+    return NextResponse.json({ error: "Administrator accounts cannot be banned here" }, { status: 403 });
   }
 
   // Hash identifiers for BlockedIdentity

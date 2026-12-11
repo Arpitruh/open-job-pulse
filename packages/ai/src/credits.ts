@@ -26,10 +26,15 @@ export async function checkAndDeductCredits(
   userId: string,
   feature: CreditFeature,
   description: string
-): Promise<{ success: boolean; balance: number; error?: string }> {
+): Promise<{ success: true; balance: number; charged: number; error?: never } | { success: false; balance: number; error: string }> {
   const cost = CREDIT_COSTS[feature];
 
   return db.$transaction(async (tx) => {
+    // Trust the persisted role, never a client-provided flag.
+    const account = await tx.user.findUnique({ where: { id: userId }, select: { role: true, profile: { select: { creditBalance: true } } } });
+    if (account?.role === "ADMIN" && account.profile) {
+      return { success: true, balance: account.profile.creditBalance, charged: 0 };
+    }
     const { count } = await tx.userProfile.updateMany({
       where: { userId, creditBalance: { gte: cost } },
       data: { creditBalance: { decrement: cost } },
@@ -67,7 +72,7 @@ export async function checkAndDeductCredits(
       },
     });
 
-    return { success: true, balance: creditBalance };
+    return { success: true, balance: creditBalance, charged: cost };
   });
 }
 
@@ -124,5 +129,6 @@ export async function refundCredits(
   amount: number,
   description: string
 ): Promise<void> {
+  if (amount <= 0) return;
   await grantCredits({ userId, amount, type: "REFUND", description, countLifetime: false });
 }

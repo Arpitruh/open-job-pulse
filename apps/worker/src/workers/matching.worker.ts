@@ -1,6 +1,6 @@
 import { Worker, type Job } from "bullmq";
 import { redisConnection, dispatchQueue } from "@ojp/queue";
-import { db, FREE_WEEKLY_MATCH_LIMIT, freeTierWindowStart, planTier } from "@ojp/db";
+import { db, FREE_WEEKLY_MATCH_LIMIT, freeTierWindowStart, hasUnlimitedMatching } from "@ojp/db";
 import type { MatchJobsJob, RefreshProfileJob } from "@ojp/queue";
 import { ensureListingVector, refreshProfileVector } from "../embeddings";
 import {
@@ -32,14 +32,14 @@ const profileSelect = {
   userId: true, minimumSalary: true, preferredMode: true, excludedTerms: true,
   targetTitles: true, parsedSkills: true, embeddingEngine: true,
   telegramChatId: true, emailDigest: true, webhookUrl: true,
-  user: { select: { subscription: { select: { status: true, trialEnd: true } } } },
+  user: { select: { role: true, subscription: { select: { status: true, trialEnd: true } } } },
 } as const;
 
 type MatchProfile = Profile & {
   telegramChatId: string | null;
   emailDigest: string;
   webhookUrl: string | null;
-  user: { subscription: { status: string; trialEnd: Date | null } | null };
+  user: { role: string; subscription: { status: string; trialEnd: Date | null } | null };
 };
 
 /**
@@ -48,7 +48,7 @@ type MatchProfile = Profile & {
  * matching; lapsed subscribers fall back to the free cap instead of losing it.
  */
 async function freeTierAllowance(profiles: MatchProfile[]): Promise<Map<string, number>> {
-  const freeIds = profiles.filter((p) => planTier(p.user.subscription) === "free").map((p) => p.userId);
+  const freeIds = profiles.filter((p) => !hasUnlimitedMatching(p.user.subscription, p.user.role)).map((p) => p.userId);
   const allowance = new Map<string, number>(freeIds.map((id) => [id, FREE_WEEKLY_MATCH_LIMIT]));
   if (!freeIds.length) return allowance;
   const used = await db.jobMatch.groupBy({

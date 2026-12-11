@@ -11,6 +11,7 @@ export default async function DashboardPage() {
   const session = await getServerSession(authOptions);
   if (!session?.user?.id) redirect("/login");
   const userId = session.user.id;
+  const isAdmin = session.user.role === "ADMIN";
 
   const [stats, recentMatches, subscription, profile] = await Promise.all([
     db.jobMatch.groupBy({ by: ["status"], where: { userId }, _count: { status: true } }),
@@ -36,7 +37,8 @@ export default async function DashboardPage() {
 
   return (
     <div className="max-w-6xl mx-auto space-y-6">
-      {subscription?.status === "TRIALING" && trialDaysLeft !== null && trialDaysLeft <= 3 && (
+      {isAdmin && <div className="rounded-xl border border-purple-200 bg-purple-50 p-5 flex flex-wrap items-center justify-between gap-3"><div><p className="text-xs font-semibold uppercase tracking-wide text-purple-700">Administrator</p><h2 className="text-lg font-bold text-gray-900">Full platform access</h2><p className="text-sm text-purple-800">Unlimited application credits and job matching.</p></div><Link href="/admin" className="rounded-lg bg-purple-600 px-4 py-2 text-sm font-medium text-white">Open Admin Console</Link></div>}
+      {!isAdmin && subscription?.status === "TRIALING" && trialDaysLeft !== null && trialDaysLeft <= 3 && (
         <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <Clock className="w-5 h-5 text-amber-600 flex-shrink-0" />
@@ -46,7 +48,7 @@ export default async function DashboardPage() {
         </div>
       )}
 
-      {subscription?.status === "PAST_DUE" && (
+      {!isAdmin && subscription?.status === "PAST_DUE" && (
         <div className="bg-red-50 border border-red-200 rounded-xl p-4 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <AlertTriangle className="w-5 h-5 text-red-600 flex-shrink-0" />
@@ -121,14 +123,14 @@ export default async function DashboardPage() {
           <div className="bg-white rounded-xl border border-gray-200 p-5">
             <div className="flex items-center justify-between mb-3">
               <h2 className="font-semibold text-gray-900 text-sm">AI Credits</h2>
-              <Link href="/settings/billing" className="text-xs text-blue-600 hover:underline">Top up</Link>
+              {!isAdmin && <Link href="/settings/billing" className="text-xs text-blue-600 hover:underline">Top up</Link>}
             </div>
             <div className="flex items-baseline gap-1 mb-2">
-              <span className="text-3xl font-bold text-gray-900">{profile?.creditBalance ?? 0}</span>
+              <span className="text-3xl font-bold text-gray-900">{isAdmin ? "Unlimited" : profile?.creditBalance ?? 0}</span>
               <span className="text-sm text-gray-500">credits</span>
             </div>
             <div className="w-full bg-gray-100 rounded-full h-1.5">
-              <div className="h-1.5 rounded-full bg-blue-500" style={{ width: `${Math.min(100, ((profile?.creditBalance ?? 0) / 150) * 100)}%` }} />
+              <div className="h-1.5 rounded-full bg-blue-500" style={{ width: `${isAdmin ? 100 : Math.min(100, ((profile?.creditBalance ?? 0) / 150) * 100)}%` }} />
             </div>
           </div>
         </div>

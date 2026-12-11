@@ -67,7 +67,6 @@ export async function POST(req: NextRequest) {
   // ── Credit check & deduction ──────────────────────────────────────────────
   const isRegenerate = match.coverLetters.length > 0;
   const feature = isRegenerate ? "COVER_LETTER_REGENERATE" : "COVER_LETTER_GENERATE";
-  const cost = isRegenerate ? 5 : 10;
 
   const creditResult = await checkAndDeductCredits(
     userId,
@@ -81,6 +80,7 @@ export async function POST(req: NextRequest) {
       { status: 402 }
     );
   }
+  const cost = creditResult.charged;
 
   // ── Build prompt ──────────────────────────────────────────────────────────
   const resumeText =

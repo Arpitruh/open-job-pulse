@@ -74,6 +74,7 @@ export default async function KanbanPage() {
         initialMatches={serialized as unknown as JobMatch[]}
         hasAiKey={!!profile?.aiApiKey}
         creditBalance={profile?.creditBalance ?? 0}
+      isAdmin={session.user.role === "ADMIN"}
       />
     </div>
   );

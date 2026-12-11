@@ -9,6 +9,10 @@ export default async function BillingPage() {
   const session = await getServerSession(authOptions);
   if (!session?.user?.id) redirect("/login");
 
+  if (session.user.role === "ADMIN") return (
+    <div className="max-w-2xl mx-auto space-y-5"><h1 className="text-xl font-bold text-gray-900">Billing</h1><div className="rounded-xl border border-purple-200 bg-purple-50 p-6"><p className="text-xs font-semibold uppercase tracking-wide text-purple-700">Administrator access</p><p className="mt-2 text-3xl font-bold text-gray-900">Unlimited credits</p><p className="mt-2 text-sm text-gray-600">All application features and job matching are included. No subscription or credit top-up is required. External AI providers retain their own billing and usage limits.</p></div></div>
+  );
+
   const [subscription, profile, plans, packs] = await Promise.all([
     db.subscription.findUnique({
       where: { userId: session.user.id },

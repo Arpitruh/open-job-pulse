@@ -45,6 +45,7 @@ interface Report {
 interface Props {
   hasAiKey: boolean;
   creditBalance: number;
+  isAdmin?: boolean;
   latestReport: {
     id: string;
     report: unknown; // JSON column; shape described by Report
@@ -60,6 +61,7 @@ interface Props {
 export default function SkillsGapClient({
   hasAiKey,
   creditBalance,
+  isAdmin = false,
   latestReport,
   inProgress: initialInProgress,
   matchCount,
@@ -94,7 +96,7 @@ export default function SkillsGapClient({
       toast.error("Connect your API key in Settings → AI Keys first");
       return;
     }
-    if (creditBalance < cost) {
+    if (!isAdmin && creditBalance < cost) {
       toast.error(`Need ${cost} credits. Top up in Settings → Billing`);
       return;
     }
@@ -152,7 +154,7 @@ export default function SkillsGapClient({
                 <Zap className="w-4 h-4" />
               )}
               {report ? "Refresh Analysis" : "Run Analysis"}
-              <span className="text-blue-200 text-xs">{cost} cr</span>
+              <span className="text-blue-200 text-xs">{isAdmin ? "Included" : `${cost} cr`}</span>
             </>
           )}
         </button>

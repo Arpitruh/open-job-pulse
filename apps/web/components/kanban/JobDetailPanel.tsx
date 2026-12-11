@@ -36,6 +36,7 @@ interface Props {
   onFollowUpSaved: (matchId: string, followUpAt: string | null, followUpNote: string | null) => void;
   hasAiKey: boolean;
   creditBalance: number;
+  isAdmin?: boolean;
 }
 
 export default function JobDetailPanel({
@@ -46,6 +47,7 @@ export default function JobDetailPanel({
   onFollowUpSaved,
   hasAiKey,
   creditBalance,
+  isAdmin = false,
 }: Props) {
   // The board remounts this panel per job (key), so state starts fresh each time.
   const [notes, setNotes] = useState(match?.notes ?? "");
@@ -65,7 +67,7 @@ async function handleGenerateCoverLetter() {
     toast.error("Connect your API key in Settings → AI Keys first");
     return;
   }
-  if (creditBalance < 10) {
+  if (!isAdmin && creditBalance < 10) {
     toast.error("Not enough credits. Top up in Settings → Billing");
     return;
   }
@@ -124,7 +126,7 @@ async function handleGenerateCoverLetter() {
           }
         }
       }
-      toast.success("Cover letter generated — 10 credits used");
+      toast.success(isAdmin ? "Cover letter generated — included with admin access" : "Cover letter generated");
     } catch (err) {
       toast.error("Generation failed. Try again.");
     } finally {
@@ -366,7 +368,7 @@ async function handleGenerateCoverLetter() {
 
               <button
                 onClick={handleGenerateCoverLetter}
-                disabled={generating || !hasAiKey || creditBalance < 10}
+                disabled={generating || !hasAiKey || (!isAdmin && creditBalance < 10)}
                 className="w-full flex items-center justify-center gap-2 bg-blue-600 text-white rounded-xl py-3 text-sm font-medium hover:bg-blue-700 transition-colors disabled:opacity-50"
               >
                 {generating ? (
@@ -378,7 +380,7 @@ async function handleGenerateCoverLetter() {
                   <>
                     <Zap className="w-4 h-4" />
                     Generate Cover Letter
-                    <span className="text-blue-200 text-xs ml-1">10 cr</span>
+                    <span className="text-blue-200 text-xs ml-1">{isAdmin ? "Included" : "10 cr"}</span>
                   </>
                 )}
               </button>

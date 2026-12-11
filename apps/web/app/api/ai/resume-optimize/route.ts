@@ -69,7 +69,6 @@ export async function POST(req: NextRequest) {
   // ── Credit deduction ──────────────────────────────────────────────────────
   const isRerun = !!inProgress;
   const feature = isRerun ? "RESUME_RERUN" : "RESUME_OPTIMIZE";
-  const cost = isRerun ? 8 : 15;
 
   const creditResult = await checkAndDeductCredits(
     userId,
@@ -80,6 +79,7 @@ export async function POST(req: NextRequest) {
   if (!creditResult.success) {
     return NextResponse.json({ error: creditResult.error }, { status: 402 });
   }
+  const cost = creditResult.charged;
 
   // ── Create run record ─────────────────────────────────────────────────────
   const run = await db.resumeOptimizationRun.create({

@@ -34,6 +34,7 @@ export default async function SkillsGapPage() {
     <SkillsGapClient
       hasAiKey={!!profile?.aiApiKey}
       creditBalance={profile?.creditBalance ?? 0}
+      isAdmin={session.user.role === "ADMIN"}
       latestReport={latestReport
         ? {
             ...latestReport,

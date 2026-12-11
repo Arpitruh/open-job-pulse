@@ -7,6 +7,8 @@ export type SubscriptionGuardResult =
 export async function checkSubscriptionAccess(
   userId: string
 ): Promise<SubscriptionGuardResult> {
+  const account = await db.user.findUnique({ where: { id: userId }, select: { role: true } });
+  if (account?.role === "ADMIN") return { allowed: true };
   const sub = await db.subscription.findUnique({
     where: { userId },
     select: { status: true, trialEnd: true },

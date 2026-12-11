@@ -69,7 +69,6 @@ export async function POST(_req: NextRequest) {
   });
 
   const feature = lastReport ? "SKILLS_GAP_REFRESH" : "SKILLS_GAP";
-  const cost = lastReport ? 10 : 20;
 
   const creditResult = await checkAndDeductCredits(
     userId,
@@ -80,6 +79,7 @@ export async function POST(_req: NextRequest) {
   if (!creditResult.success) {
     return NextResponse.json({ error: creditResult.error }, { status: 402 });
   }
+  const cost = creditResult.charged;
 
   // ── Create report record ──────────────────────────────────────────────────
   const report = await db.skillsGapReport.create({
