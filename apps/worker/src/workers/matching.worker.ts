@@ -1,6 +1,6 @@
 import { Worker, type Job } from "bullmq";
 import { redisConnection, dispatchQueue } from "@ojp/queue";
-import { db, FREE_WEEKLY_MATCH_LIMIT, freeTierWindowStart, hasUnlimitedMatching } from "@ojp/db";
+import { db, FREE_WEEKLY_MATCH_LIMIT, freeTierWindowStart, hasUnlimitedMatching, scraperAccess, canAccessScraperPortal, allowedScraperPortals } from "@ojp/db";
 import type { MatchJobsJob, RefreshProfileJob } from "@ojp/queue";
 import { ensureListingVector, refreshProfileVector } from "../embeddings";
 import {
@@ -25,21 +25,21 @@ const boardListingSelect = {
 } as const;
 
 const listingSelect = {
-  id: true, jobTitle: true, companyName: true, descriptionRaw: true, workMode: true, baseSalaryMax: true,
+  id: true, jobTitle: true, companyName: true, descriptionRaw: true, workMode: true, baseSalaryMax: true, sourcePortal: true,
 } as const;
 
 const profileSelect = {
   userId: true, minimumSalary: true, preferredMode: true, excludedTerms: true,
   targetTitles: true, parsedSkills: true, embeddingEngine: true,
   telegramChatId: true, emailDigest: true, webhookUrl: true,
-  user: { select: { role: true, subscription: { select: { status: true, trialEnd: true } } } },
+  user: { select: { role: true, createdAt: true, subscription: { select: { status: true, trialEnd: true } } } },
 } as const;
 
 type MatchProfile = Profile & {
   telegramChatId: string | null;
   emailDigest: string;
   webhookUrl: string | null;
-  user: { role: string; subscription: { status: string; trialEnd: Date | null } | null };
+  user: { role: string; createdAt: Date; subscription: { status: string; trialEnd: Date | null } | null };
 };
 
 /**
@@ -163,6 +163,7 @@ async function matchListing({ jobListingId }: MatchJobsJob) {
   let capped = 0;
   for (const profile of profiles) {
     if (alreadyMatched.has(profile.userId)) continue;
+    if (!canAccessScraperPortal(scraperAccess(profile.user.role, profile.user.subscription, profile.user.createdAt), listing.sourcePortal)) continue;
     const workspaceId = workspaces.get(profile.userId);
     if (!workspaceId) continue;
     const result = scoreListing(listing, profile, similarities.get(profile.userId) ?? null);
@@ -190,8 +191,9 @@ async function refreshProfile({ userId }: RefreshProfileJob) {
   if (!workspaceId) return;
 
   const since = new Date(Date.now() - REFRESH_LOOKBACK_DAYS * 86_400_000);
+  const access = scraperAccess(profile.user.role, profile.user.subscription, profile.user.createdAt);
   const listings = await db.jobListing.findMany({
-    where: { isFlagged: false, discoveredAt: { gte: since }, matches: { none: { userId } } },
+    where: { isFlagged: false, discoveredAt: { gte: since }, matches: { none: { userId } }, ...(access === "admin" ? {} : { sourcePortal: { in: allowedScraperPortals(access) } }) },
     orderBy: { discoveredAt: "desc" },
     take: REFRESH_MAX_LISTINGS,
     select: listingSelect,

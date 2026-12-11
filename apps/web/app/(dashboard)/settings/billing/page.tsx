@@ -1,6 +1,6 @@
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
-import { db } from "@ojp/db";
+import { db, scraperAccess } from "@ojp/db";
 import { redirect } from "next/navigation";
 import { daysUntil } from "@/lib/utils";
 import { Zap, CheckCircle2, AlertTriangle, XCircle } from "lucide-react";
@@ -13,7 +13,7 @@ export default async function BillingPage() {
     <div className="max-w-2xl mx-auto space-y-5"><h1 className="text-xl font-bold text-gray-900">Billing</h1><div className="rounded-xl border border-purple-200 bg-purple-50 p-6"><p className="text-xs font-semibold uppercase tracking-wide text-purple-700">Administrator access</p><p className="mt-2 text-3xl font-bold text-gray-900">Unlimited credits</p><p className="mt-2 text-sm text-gray-600">All application features and job matching are included. No subscription or credit top-up is required. External AI providers retain their own billing and usage limits.</p></div></div>
   );
 
-  const [subscription, profile, plans, packs] = await Promise.all([
+  const [subscription, profile, plans, packs, account] = await Promise.all([
     db.subscription.findUnique({
       where: { userId: session.user.id },
       include: { plan: true },
@@ -24,8 +24,10 @@ export default async function BillingPage() {
     }),
     db.plan.findMany({ where: { isActive: true }, orderBy: { amountCents: "asc" } }),
     db.creditPack.findMany({ where: { isActive: true }, orderBy: { amountCents: "asc" } }),
+    db.user.findUnique({ where: { id: session.user.id }, select: { createdAt: true } }),
   ]);
 
+  const sourceAccess = scraperAccess(session.user.role, subscription, account?.createdAt);
   const trialDaysLeft =
     subscription?.status === "TRIALING" && subscription.trialEnd
       ? daysUntil(subscription.trialEnd)
@@ -79,8 +81,9 @@ export default async function BillingPage() {
         )}
       </div>
 
+      <div className="pulse-glass rounded-xl border p-4 text-sm text-gray-700"><strong>Job sources: {sourceAccess}</strong><p className="mt-1">All paid subscriptions unlock Greenhouse, RSS, Lever, Ashby and Workday. No per-source charge.</p></div>
       {/* Plans */}
-      {(subscription?.status === "TRIALING" || subscription?.status === "CANCELLED") && (
+      {sourceAccess !== "paid" && (
         <div>
           <h2 className="font-semibold text-gray-900 mb-4 text-sm">Choose a Plan</h2>
           <div className="grid grid-cols-1 gap-3">
@@ -92,7 +95,7 @@ export default async function BillingPage() {
                     {plan.interval === "MONTHLY" && <span className="text-xs bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full">Popular</span>}
                     {plan.interval === "YEARLY" && <span className="text-xs bg-green-100 text-green-700 px-2 py-0.5 rounded-full">Best value</span>}
                   </div>
-                  <p className="text-xs text-gray-500 mt-0.5">{plan.creditsPerCycle} AI credits included</p>
+                  <p className="text-xs text-gray-500 mt-0.5">{plan.creditsPerCycle} AI credits included · All job sources</p>
                 </div>
                 <div className="flex items-center gap-4">
                   <div className="text-right">

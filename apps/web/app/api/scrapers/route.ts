@@ -1,12 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
-import { db } from "@ojp/db";
+import { db, canAccessScraperAdapter } from "@ojp/db";
+import { loadScraperAccess } from "@/lib/scraper-access";
 import { publicHttpsUrlError } from "@ojp/ai";
 import { z } from "zod";
 
 // Listings from every approved scraper feed one shared pool that is matched
-// against all users, so a user's new source is a proposal: it stays disabled
+// against eligible users, so a user's new source is a proposal: it stays disabled
 // until an admin approves it. Admins' own sources are approved immediately.
 
 const CreateSchema = z.object({
@@ -31,6 +32,8 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Invalid input" }, { status: 400 });
   }
 
+  const access = await loadScraperAccess(session.user.id);
+  if (!canAccessScraperAdapter(access, body.adapterType)) return NextResponse.json({ error: "Upgrade to propose a source from this provider." }, { status: 403 });
   const urlError = publicHttpsUrlError(body.sourceUrl);
   if (urlError) {
     return NextResponse.json({ error: urlError }, { status: 400 });
@@ -94,7 +97,7 @@ export async function DELETE(req: NextRequest) {
   // Approved sources feed every user's matches; only admins remove them.
   if (scraper.approvalStatus === "APPROVED" && session.user.role !== "ADMIN") {
     return NextResponse.json(
-      { error: "Approved sources are shared with everyone. Ask an admin to remove it." },
+      { error: "Approved sources are shared with eligible users. Ask an admin to remove it." },
       { status: 403 }
     );
   }

@@ -31,12 +31,13 @@ interface Scraper {
 interface Props {
   scrapers: Scraper[];
   workspaceId: string | null;
+  allowedPortals: string[];
 }
 
 const ADAPTER_TYPES = [
   { value: "GREENHOUSE", label: "Greenhouse" },
   { value: "LEVER", label: "Lever" },
-  { value: "RSS_ATOM", label: "RSS / Atom Feed" },
+  { value: "RSS_ATOM", label: "RSS" },
   { value: "WORKDAY", label: "Workday" },
   { value: "ASHBY", label: "Ashby" },
 ];
@@ -49,7 +50,7 @@ const URL_PLACEHOLDERS: Record<string, string> = {
   ASHBY: "e.g. https://jobs.ashbyhq.com/Ashby",
 };
 
-export default function ScraperSettings({ scrapers, workspaceId }: Props) {
+export default function ScraperSettings({ scrapers, workspaceId, allowedPortals }: Props) {
   const router = useRouter();
   const [adding, setAdding] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -112,7 +113,7 @@ export default function ScraperSettings({ scrapers, workspaceId }: Props) {
           <h1 className="text-xl font-bold text-gray-900">Job Sources</h1>
           <p className="text-sm text-gray-500 mt-0.5">
             Propose job boards to scan. An admin reviews each source before it
-            runs, because approved sources are shared with every user.
+            runs, because approved sources are shared with eligible users.
           </p>
         </div>
         <button
@@ -154,8 +155,8 @@ export default function ScraperSettings({ scrapers, workspaceId }: Props) {
               className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white"
             >
               {ADAPTER_TYPES.map((t) => (
-                <option key={t.value} value={t.value}>
-                  {t.label}
+                <option key={t.value} value={t.value} disabled={!allowedPortals.includes(t.label)}>
+                  {t.label}{!allowedPortals.includes(t.label) ? " — upgrade required" : ""}
                 </option>
               ))}
             </select>

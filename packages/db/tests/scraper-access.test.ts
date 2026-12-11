@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { scraperAccess, allowedScraperPortals, canAccessScraperPortal, canAccessScraperAdapter, starterTrialEnd } from "../src/scraper-access";
+const now = new Date("2026-12-11T12:00:00Z");
+const recent = new Date("2026-12-09T12:00:00Z");
+const old = new Date("2026-12-01T12:00:00Z");
+test("admin never needs a paid plan", () => { assert.equal(scraperAccess("ADMIN", null, old, now), "admin"); assert.equal(canAccessScraperPortal("admin", "Workday"), true); });
+test("signup trial is seven days and includes Lever but not paid providers", () => { assert.equal(starterTrialEnd(recent).toISOString(), "2026-12-16T12:00:00.000Z"); assert.equal(scraperAccess("USER", null, recent, now), "trial"); assert.deepEqual(allowedScraperPortals("trial"), ["Greenhouse", "RSS", "Lever"]); assert.equal(canAccessScraperAdapter("trial", "WORKDAY"), false); });
+test("expiry and unpaid billing fall back to free", () => { assert.equal(scraperAccess("USER", null, old, now), "free"); for (const status of ["CANCELLED","PAST_DUE","INCOMPLETE","TRIALING"]) assert.equal(scraperAccess("USER", {status,trialEnd:old},recent,now), "free"); assert.equal(canAccessScraperPortal("free","Lever"), false); });
+test("active billing unlocks all supported providers", () => { assert.equal(scraperAccess("USER", {status:"ACTIVE",trialEnd:null},old,now),"paid"); assert.equal(allowedScraperPortals("paid").length,5); assert.equal(canAccessScraperAdapter("paid","CUSTOM_PLUGIN"),false); });
