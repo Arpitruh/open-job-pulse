@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { z } from "zod";
 import { authOptions } from "@/lib/auth";
-import { db, Prisma } from "@ojp/db";
+import { db, Prisma, canAccessScraperPortal } from "@ojp/db";
+import { loadScraperAccess } from "@/lib/scraper-access";
 import { companyKey, scoreListing, similaritiesForProfile } from "@ojp/ai";
 import { filterSchema } from "@/lib/discovery";
 
@@ -22,7 +23,7 @@ const Schema = z.discriminatedUnion("action", [
 ]);
 
 const listingSelect = {
-  id: true, jobTitle: true, companyName: true, descriptionRaw: true, workMode: true, baseSalaryMax: true,
+  id: true, jobTitle: true, companyName: true, descriptionRaw: true, workMode: true, baseSalaryMax: true, sourcePortal: true,
 } as const;
 
 const profileSelect = {
@@ -32,12 +33,15 @@ const profileSelect = {
 
 /** Add a listing to the user's board, scored with the same rules as automatic matches. */
 async function saveListing(userId: string, listingId: string) {
-  const [listing, profile, membership] = await Promise.all([
+  const [listing, profile, membership, access] = await Promise.all([
+    
     db.jobListing.findFirst({ where: { id: listingId, isFlagged: false }, select: listingSelect }),
     db.userProfile.findUnique({ where: { userId }, select: profileSelect }),
     db.workspaceMember.findFirst({ where: { userId }, orderBy: { joinedAt: "asc" }, select: { workspaceId: true } }),
+    loadScraperAccess(userId),
   ]);
   if (!listing) return { status: 404 as const, error: "Listing not found." };
+  if (!canAccessScraperPortal(access, listing.sourcePortal)) return { status: 403 as const, error: "Upgrade to access this job source." };
   if (!membership) return { status: 409 as const, error: "Your account has no workspace." };
 
   const similarity = profile ? (await similaritiesForProfile(userId, [listing.id])).get(listing.id) ?? null : null;

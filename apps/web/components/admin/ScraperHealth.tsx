@@ -81,7 +81,7 @@ export default function ScraperHealth({ scrapers, workerHeartbeat, redisConnecte
       {pending.length > 0 && (
         <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 space-y-3">
           <h2 className="font-semibold text-gray-900 text-sm">Proposed sources awaiting review</h2>
-          <p className="text-xs text-gray-600">Approved sources feed the shared listing pool that is matched against every user.</p>
+          <p className="text-xs text-gray-600">Approved sources feed the shared listing pool that is matched against eligible users.</p>
           {pending.map((s) => (
             <div key={s.id} className="flex items-start justify-between gap-3 rounded-lg bg-white border border-amber-100 p-3">
               <div className="min-w-0">

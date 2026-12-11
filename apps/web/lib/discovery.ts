@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { Prisma, PrismaClient } from "@ojp/db";
+import { allowedScraperPortals, type ScraperAccess, type Prisma, type PrismaClient } from "@ojp/db";
 import {
   EMPLOYMENT_TYPES,
   EXPERIENCE_LEVELS,
@@ -170,9 +170,11 @@ export async function loadDiscoveryResults(
   userId: string,
   filters: DiscoveryFilters,
   page: number,
-  watchedCompanyKeys: string[]
+  watchedCompanyKeys: string[],
+  access: ScraperAccess = "free"
 ): Promise<{ jobs: DiscoveryJob[]; count: number }> {
-  const where = discoveryWhere(filters, userId, watchedCompanyKeys);
+  const base = discoveryWhere(filters, userId, watchedCompanyKeys);
+  const where: Prisma.JobListingWhereInput = access === "admin" ? base : { AND: [base, { sourcePortal: { in: allowedScraperPortals(access) } }] };
   const skip = (page - 1) * PAGE_SIZE;
 
   if (filters.sort === "match") {

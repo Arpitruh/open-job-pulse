@@ -2,6 +2,8 @@ import { db } from "@ojp/db";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { redirect } from "next/navigation";
+import ScraperCatalog from "@/components/admin/ScraperCatalog";
+import { SCRAPER_CATALOG } from "@/lib/scraper-catalog";
 import ScraperHealth from "@/components/admin/ScraperHealth";
 import { Redis } from "ioredis";
 
@@ -62,5 +64,5 @@ export default async function AdminScrapersPage() {
     createdAt: s.createdAt.toISOString(),
   }));
 
-  return <ScraperHealth scrapers={serialized} workerHeartbeat={workerHeartbeat} redisConnected={redisConnected} />;
+  return <div className="max-w-6xl mx-auto space-y-6"><ScraperCatalog installed={SCRAPER_CATALOG.filter(item => scrapers.some(s => s.adapterType === item.adapterType && s.sourceUrl === item.sourceUrl)).map(item => item.id)}/><ScraperHealth scrapers={serialized} workerHeartbeat={workerHeartbeat} redisConnected={redisConnected} /></div>;
 }

@@ -5,7 +5,8 @@ import PulseDepthArt from "@/components/ui/PulseDepthArt";
 import { formatDistanceToNow } from "date-fns";
 import { Building2, ChevronLeft, ChevronRight, ExternalLink, MapPin, Search } from "lucide-react";
 import { authOptions } from "@/lib/auth";
-import { db } from "@ojp/db";
+import { db, canAccessScraperPortal } from "@ojp/db";
+import { loadScraperAccess } from "@/lib/scraper-access";
 import { EMPLOYMENT_TYPES, EXPERIENCE_LEVELS, INDIA_REGIONS, REGION_IDS, salaryLabel } from "@ojp/ai";
 import {
   CURRENCIES,
@@ -67,12 +68,13 @@ export default async function DiscoverPage({
   const requested = Number(raw.page);
   const page = Number.isSafeInteger(requested) ? Math.max(1, Math.min(MAX_PAGE, requested)) : 1;
 
-  const [searches, watches] = await Promise.all([
+  const [access, searches, watches] = await Promise.all([
+    loadScraperAccess(userId),
     db.savedSearch.findMany({ where: { userId }, orderBy: { createdAt: "desc" }, take: 30 }),
     db.companyWatch.findMany({ where: { userId }, orderBy: { companyName: "asc" }, take: 50 }),
   ]);
   const watchedKeys = watches.map((w) => w.companyKey);
-  const { jobs, count } = await loadDiscoveryResults(db, userId, filters, page, watchedKeys);
+  const { jobs, count } = await loadDiscoveryResults(db, userId, filters, page, watchedKeys, access);
 
   const lastPage = Math.max(1, Math.min(MAX_PAGE, Math.ceil(count / PAGE_SIZE)));
   if (page > lastPage) redirect("/discover" + filterQuery(filters, lastPage));
@@ -85,7 +87,7 @@ export default async function DiscoverPage({
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Discover jobs</h1>
           <p className="text-sm text-gray-500 mt-1">
-            Search every connected job source, save roles to your board and follow companies.
+            Search job sources included in your plan, save roles to your board and follow companies.
           </p>
         </div>
         <div className="flex gap-2">
@@ -97,6 +99,7 @@ export default async function DiscoverPage({
           </Link>
         </div>
       </header>
+      {access !== "admin" && access !== "paid" && <div className="pulse-glass rounded-xl border p-4 flex flex-wrap justify-between gap-2 items-center"><p className="text-sm text-gray-700">{access === "trial" ? "Trial access includes Greenhouse, RSS and Lever." : "Free access includes Greenhouse and RSS."} Unlock every provider with a paid plan.</p><Link href="/settings/billing" className="text-sm font-semibold text-blue-600">Upgrade →</Link></div>}
 
       <form key={filterQuery(filters)} action="/discover" method="GET" className="bg-white border border-gray-200 rounded-xl p-4 space-y-4">
         <div className="grid md:grid-cols-[2fr_1fr_auto] gap-3 items-end">
@@ -124,7 +127,7 @@ export default async function DiscoverPage({
               <option value="untracked">Not on my board</option>
               <option value="tracked">On my board</option>
               {MATCH_STATUSES.map((s) => (
-                <option key={s} value={s}>
+                <option key={s} value={s} disabled={!canAccessScraperPortal(access, s)}>
                   {STATUS_LABELS[s]}
                 </option>
               ))}
