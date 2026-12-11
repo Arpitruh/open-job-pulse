@@ -69,6 +69,21 @@ describe("credits (database)", { skip: !url && "TEST_DATABASE_URL not set" }, ()
     assert.deepEqual(result, { success: false, balance: 0, error: "Profile not found" });
   });
 
+  test("admins with zero balance can use every feature without debit or refund", async () => {
+    const admin = await db.user.create({ data: { email: `admin-${Date.now()}-${Math.random().toString(36).slice(2)}@example.test`, role: "ADMIN", profile: { create: { fullName: "Admin Test", creditBalance: 0, creditsLifetime: 0 } } } });
+    try {
+      for (const feature of Object.keys(credits.CREDIT_COSTS) as (keyof typeof credits.CREDIT_COSTS)[]) {
+        assert.deepEqual(await credits.checkAndDeductCredits(admin.id, feature, "test"), { success: true, balance: 0, charged: 0 });
+      }
+      await credits.refundCredits(admin.id, 0, "no charge");
+      const profile = await db.userProfile.findUniqueOrThrow({ where: { userId: admin.id } });
+      assert.equal(profile.creditBalance, 0);
+      assert.equal(await db.creditTransaction.count({ where: { userId: admin.id } }), 0);
+      await db.user.update({ where: { id: admin.id }, data: { role: "USER" } });
+      assert.equal((await credits.checkAndDeductCredits(admin.id, "RESUME_OPTIMIZE", "test")).success, false);
+    } finally { await db.user.delete({ where: { id: admin.id } }); }
+  });
+
   test("a Stripe event id can only be claimed once", async () => {
     const id = `evt_test_${Date.now()}_${Math.random().toString(36).slice(2)}`;
     await db.stripeWebhookEvent.create({ data: { id, type: "payment_intent.succeeded" } });

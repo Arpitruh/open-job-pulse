@@ -30,3 +30,8 @@ export function planTier(subscription: SubscriptionState | null | undefined, now
 export function freeTierWindowStart(now: Date = new Date()): Date {
   return new Date(now.getTime() - WEEK_MS);
 }
+
+/** Administrators have unlimited matching without a paid subscription. */
+export function hasUnlimitedMatching(subscription: SubscriptionState | null | undefined, role: string | null | undefined, now: Date = new Date()): boolean {
+  return role === "ADMIN" || planTier(subscription, now) === "paid";
+}

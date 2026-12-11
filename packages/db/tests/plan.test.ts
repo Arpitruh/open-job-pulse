@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { freeTierWindowStart, planTier } from "../src/plan";
+import { freeTierWindowStart, planTier, hasUnlimitedMatching } from "../src/plan";
 
 const now = new Date("2026-12-11T12:00:00Z");
 const future = new Date("2026-12-20T00:00:00Z");
@@ -33,5 +33,15 @@ describe("planTier", () => {
 describe("freeTierWindowStart", () => {
   test("is exactly seven days earlier", () => {
     assert.equal(freeTierWindowStart(now).toISOString(), "2026-12-04T12:00:00.000Z");
+  });
+});
+
+describe("admin matching entitlement", () => {
+  test("admins have unlimited matching regardless of payment status", () => {
+    for (const subscription of [null, { status: "PAST_DUE", trialEnd: null }, { status: "TRIALING", trialEnd: past }]) {
+      assert.equal(hasUnlimitedMatching(subscription, "ADMIN", now), true);
+      assert.equal(hasUnlimitedMatching(subscription, "USER", now), false);
+    }
+    assert.equal(hasUnlimitedMatching({ status: "ACTIVE", trialEnd: null }, "USER", now), true);
   });
 });

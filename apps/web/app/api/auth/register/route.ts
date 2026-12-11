@@ -67,7 +67,7 @@ export async function POST(req: NextRequest) {
         data: {
           email,
           passwordHash,
-          role: email === process.env.ADMIN_EMAIL ? "ADMIN" : "USER",
+          role: "USER", // Public registration never provisions privileged accounts.
         },
       });
 
