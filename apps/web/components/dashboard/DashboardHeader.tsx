@@ -52,7 +52,7 @@ function SubscriptionBadge({ status, planName, trialDaysLeft }: Props["subscript
   if (status === "PAST_DUE") {
     return (
       <Link href="/settings/billing">
-        <Badge variant="danger" className="cursor-pointer hover:opacity-80 gap-1.5 animate-pulse">
+        <Badge variant="danger" className="cursor-pointer hover:opacity-80 gap-1.5">
           <AlertTriangle className="w-3 h-3" />
           Payment Failed
         </Badge>
@@ -74,15 +74,15 @@ function SubscriptionBadge({ status, planName, trialDaysLeft }: Props["subscript
 
 export default function DashboardHeader({ user, subscription, creditBalance, freeTier, isAdmin = false }: Props) {
   return (
-    <header className="bg-white border-b border-gray-200 px-6 py-3.5 flex items-center justify-between flex-shrink-0">
+    <div className="pulse-account-header">
       {/* Left — subscription status */}
-      <div className="flex items-center gap-2">
+      <div className="pulse-plan-status">
         <SubscriptionBadge {...subscription} />
         {freeTier && <FreeTierBadge {...freeTier} />}
       </div>
 
       {/* Right — credits + user */}
-      <div className="flex items-center gap-4">
+      <div className="flex items-center gap-3">
         {/* Credit balance */}
         <Link
           href="/settings/billing"
@@ -95,20 +95,20 @@ export default function DashboardHeader({ user, subscription, creditBalance, fre
         </Link>
 
         {/* User avatar */}
-        <div className="flex items-center gap-2.5">
+        <Link href="/settings/profile" aria-label="Profile settings" className="flex items-center gap-2.5">
           <div className="w-8 h-8 bg-blue-600 rounded-full flex items-center justify-center">
             <span className="text-white text-xs font-semibold">
               {user.name.charAt(0).toUpperCase()}
             </span>
           </div>
-          <div className="hidden sm:block">
-            <p className="text-sm font-medium text-gray-900 leading-none">
+          <div className="hidden xl:block max-w-40">
+            <p className="text-sm font-medium text-gray-900 leading-none truncate">
               {user.name}
             </p>
-            <p className="text-xs text-gray-500 mt-0.5">{user.email}</p>
+            <p className="text-xs text-gray-500 mt-0.5 truncate">{user.email}</p>
           </div>
-        </div>
+        </Link>
       </div>
-    </header>
+    </div>
   );
 }

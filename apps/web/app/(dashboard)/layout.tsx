@@ -2,7 +2,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { redirect } from "next/navigation";
 import { db, FREE_WEEKLY_MATCH_LIMIT, freeTierWindowStart, hasUnlimitedMatching } from "@ojp/db";
-import Sidebar from "@/components/dashboard/Sidebar";
+import WorkspaceShell from "@/components/ui/WorkspaceShell";
 import DashboardHeader from "@/components/dashboard/DashboardHeader";
 import { daysUntil } from "@/lib/utils";
 
@@ -43,30 +43,12 @@ export default async function DashboardLayout({
     subscription?.status === "TRIALING" && subscription.trialEnd ? daysUntil(subscription.trialEnd) : null;
 
   return (
-    <div className="flex h-screen bg-gray-50 overflow-hidden">
-      {/* Sidebar */}
-      <Sidebar userRole={session.user.role} />
-
-      {/* Main content */}
-      <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
-        <DashboardHeader
-          user={{
-            name: profile?.fullName ?? session.user.email,
-            email: session.user.email,
-          }}
-          subscription={{
-            status: isAdmin ? "ADMIN" : subscription?.status ?? "FREE",
-            planName: subscription?.plan?.name ?? null,
-            trialDaysLeft,
-          }}
-          creditBalance={profile?.creditBalance ?? 0}
-          isAdmin={isAdmin}
-          freeTier={freeTier}
-        />
-
-        {/* Page content */}
-        <main className="flex-1 overflow-y-auto p-6">{children}</main>
-      </div>
-    </div>
+    <WorkspaceShell isAdmin={isAdmin} name={profile?.fullName ?? session.user.email} header={
+      <DashboardHeader
+        user={{ name: profile?.fullName ?? session.user.email, email: session.user.email }}
+        subscription={{ status: isAdmin ? "ADMIN" : subscription?.status ?? "FREE", planName: subscription?.plan?.name ?? null, trialDaysLeft }}
+        creditBalance={profile?.creditBalance ?? 0} isAdmin={isAdmin} freeTier={freeTier}
+      />
+    }>{children}</WorkspaceShell>
   );
-}
+}

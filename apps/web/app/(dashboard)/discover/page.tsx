@@ -1,8 +1,9 @@
 import { getServerSession } from "next-auth";
 import { redirect } from "next/navigation";
 import Link from "next/link";
+import PulseDepthArt from "@/components/ui/PulseDepthArt";
 import { formatDistanceToNow } from "date-fns";
-import { Briefcase, Building2, ChevronLeft, ChevronRight, ExternalLink, MapPin, Search } from "lucide-react";
+import { Building2, ChevronLeft, ChevronRight, ExternalLink, MapPin, Search } from "lucide-react";
 import { authOptions } from "@/lib/auth";
 import { db } from "@ojp/db";
 import { EMPLOYMENT_TYPES, EXPERIENCE_LEVELS, INDIA_REGIONS, REGION_IDS, salaryLabel } from "@ojp/ai";
@@ -247,7 +248,7 @@ export default async function DiscoverPage({
 
           {jobs.length === 0 ? (
             <div className="bg-white p-10 rounded-xl border border-dashed border-gray-200 text-center space-y-3">
-              <Briefcase size={32} className="mx-auto text-gray-300" />
+              <PulseDepthArt variant="search"/>
               <h3 className="font-semibold text-gray-800">{bestMatch ? "No matches yet" : "No jobs found"}</h3>
               <p className="text-sm text-gray-500">
                 {bestMatch

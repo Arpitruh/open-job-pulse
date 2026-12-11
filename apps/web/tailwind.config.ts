@@ -9,6 +9,7 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
+        blue: { 50:"#eef4ef",100:"#dce9df",200:"#c4d8cb",300:"#a9c8b7",400:"#7aa18d",500:"#557f6e",600:"#24463a",700:"#1d392f",800:"#183027",900:"#13271f",950:"#0e1c16" },
         border: "hsl(var(--border))",
         input: "hsl(var(--input))",
         ring: "hsl(var(--ring))",

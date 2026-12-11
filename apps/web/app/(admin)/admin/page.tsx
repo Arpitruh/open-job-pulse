@@ -136,7 +136,7 @@ export default async function AdminOverviewPage() {
           <Link
             key={card.label}
             href={card.href}
-            className="bg-white rounded-xl border border-gray-200 p-5 hover:border-purple-200 hover:shadow-sm transition-all group"
+            className="pulse-glass pulse-metric bg-white rounded-xl border border-gray-200 p-5 hover:border-gray-300 transition-colors group"
           >
             <div className={`p-2 rounded-lg w-fit ${card.color} mb-3`}>
               <card.icon className="w-4 h-4" />
