@@ -63,7 +63,7 @@ function state(o,c) {
   if(o.kind==='column'){const x=c.columns.get(o.key);return !x?'missing':typeNorm(x.type)===o.type&&x.nn===o.notnull?'ok':'mismatch';}
   if(o.kind==='enum'){const labels=c.enums.filter(x=>x.name===o.key).map(x=>x.label);return !labels.length?'missing':o.labels.every(l=>labels.includes(l))?'ok':'mismatch';}
   if(o.kind==='label')return c.enums.some(x=>x.name===o.typeName&&x.label===o.label)?'ok':'missing';
-  if(o.kind==='constraint'){const x=c.cons.get(o.key);const clean=s=>norm(s).replace(/\bpublic\./g,'').replace(/\s*,\s*/g,',').replace(/ on update cascade on delete cascade$/,' on delete cascade on update cascade');return !x?'missing':x.valid&&clean(x.def)===clean(o.def)?'ok':'mismatch';}
+  if(o.kind==='constraint'){const x=c.cons.get(o.key);const clean=s=>norm(s).replace(/\bpublic\./g,'').replace(/\s*,\s*/g,',').replace(/ on update (cascade|set null|set default|restrict|no action) on delete (cascade|set null|set default|restrict|no action)$/,' on delete $2 on update $1');return !x?'missing':x.valid&&clean(x.def)===clean(o.def)?'ok':'mismatch';}
   if(o.kind==='index'){const x=c.idx.get(o.key);if(!x)return'missing';const cols=norm(x.def).match(/\(([^)]+)\)$/)?.[1];return x.valid&&x.ready&&x.t===o.table&&x.method===o.method&&x.uniq===o.unique&&cols?.replace(/\s*,\s*/g,',')===o.columns.replace(/\s*,\s*/g,',')?'ok':'mismatch';}
   throw Error('Unknown object type');
 }
@@ -83,7 +83,7 @@ async function main() {
     if(history.some(x=>!x.finished&&!x.rolled_back))throw Error('Unfinished migration exists; no changes made');
     const applied=new Set(history.filter(x=>x.finished&&!x.rolled_back).map(x=>x.migration_name));
     if([...applied].some(n=>!names.includes(n)))throw Error('Unknown migration history; no changes made');
-    const mark=[], pending=[];
+    const mark=[], pending=[], missingVectorIndexes=[];
     let blocked=false;
     for(const n of names){
       const objects=expected(readSql(n));
@@ -91,15 +91,29 @@ async function main() {
       const mismatch=objects.filter(x=>state(x,before)==='mismatch');
       const present=objects.length-missing.length-mismatch.length;
       console.log('Preflight',n,JSON.stringify({applied:applied.has(n),present,total:objects.length,missing:missing.map(x=>x.kind+':'+x.key),mismatch:mismatch.map(x=>x.kind+':'+x.key)}));
-      if(mismatch.length){blocked=true;continue;}
+      if(mismatch.length){for(const o of mismatch)if(o.kind==='constraint')console.log('Constraint definition:',o.key,JSON.stringify({expected:o.def,actual:before.cons.get(o.key)?.def}));blocked=true;continue;}
       if(applied.has(n)){if(missing.length)blocked=true;continue;}
-      if(n===names[0]){if(missing.length)blocked=true;else mark.push(n);continue;}
+      if(n===names[0]){const onlyVector=missing.every(o=>o.kind==='index'&&o.method==='hnsw');if(!onlyVector)blocked=true;else{missingVectorIndexes.push(...missing);mark.push(n);}continue;}
       if(!missing.length){if(n===names[6]){blocked=true;console.log('Discovery objects already exist; backfill must be reviewed separately');}else mark.push(n);}
       else if(present===0)pending.push(n);
       else {blocked=true;console.log('Partial migration; no automated reconciliation');}
     }
     if(before.tables.has('users'))await adminSummary(db);
     if(blocked)throw Error('Preflight did not pass; no migrations written');
+    // Restore only the four exact, reviewed HNSW indexes missing from the baseline.
+    const [sizes]=await db.$queryRawUnsafe('SELECT (SELECT count(*)::int FROM public.user_profiles) AS profiles,(SELECT count(*)::int FROM public.job_listings) AS listings');
+    console.log('Index build preflight row counts',JSON.stringify(sizes));
+    if(missingVectorIndexes.length && (sizes.profiles>10000 || sizes.listings>25000))throw Error('Vector index creation needs a separate maintenance window');
+    const indexSql=readSql(names[0]);
+    for(const o of missingVectorIndexes){
+      const matches=[...indexSql.matchAll(/CREATE INDEX IF NOT EXISTS "[^"]+"\s+ON "[^"]+" USING hnsw \([^;]+\);/g)];
+      const stmt=matches.find(m=>m[0].includes('"'+o.key+'"'))?.[0];
+      if(!stmt)throw Error('Expected vector index statement not found');
+      console.log('Creating reviewed missing index',o.key);
+      await db.$executeRawUnsafe(stmt.replace('CREATE INDEX IF NOT EXISTS','CREATE INDEX CONCURRENTLY IF NOT EXISTS'));
+    }
+    const reconciled=await catalog(db);
+    if(expected(readSql(names[0])).some(o=>state(o,reconciled)!=='ok'))throw Error('Baseline still differs after index reconciliation');
     console.log('Guard passed; baselining/reconciling',JSON.stringify(mark),'deploying',JSON.stringify(pending));
     for(const n of mark)cli(['migrate','resolve','--applied',n]);
     cli(['migrate','deploy']);
@@ -107,8 +121,40 @@ async function main() {
     const after=await catalog(db);
     const unresolved=names.flatMap(n=>expected(readSql(n)).filter(o=>state(o,after)!=='ok').map(o=>n+':'+o.key));
     if(unresolved.length){console.log('Postflight differences',JSON.stringify(unresolved));throw Error('Postflight schema check failed');}
-    await adminSummary(db);
+    const summary=await adminSummary(db);
     console.log('OJP_MIGRATION_SUCCESS: all seven migrations verified');
+    // Provision only the server-configured admin if there is no admin and no
+    // account already bound to that email. No password, fake identity, or
+    // session token is generated. The normal reset flow proves mailbox control.
+    const email=(process.env.ADMIN_EMAIL||'').trim().toLowerCase();
+    if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||email==='your-admin@email.com')throw Error('Configured admin email is invalid');
+    const crypto=require('node:crypto');
+    const emailHash=crypto.createHash('sha256').update(email).digest('hex');
+    if(summary.count.admins===0 && summary.rows.length===0){
+      await db.$transaction(async tx=>{
+        const adminCount=await tx.user.count({where:{role:'ADMIN'}});
+        const matches=await tx.user.count({where:{email:{equals:email,mode:'insensitive'}}});
+        const blocked=await tx.blockedIdentity.findUnique({where:{emailHash},select:{id:true}});
+        if(adminCount!==0||matches!==0||blocked)throw Error('Admin provisioning precondition changed; no account created');
+        const admin=await tx.user.create({data:{email,role:'ADMIN',passwordHash:null,profile:{create:{fullName:'Admin',creditBalance:50,creditsLifetime:50}}},select:{id:true}});
+        await tx.creditTransaction.create({data:{userId:admin.id,type:'TRIAL_GRANT',amount:50,balance:50,description:'Free account starter credit grant'}});
+        const workspace=await tx.workspace.create({data:{name:'Admin Workspace',slug:admin.id+'-workspace'},select:{id:true}});
+        await tx.workspaceMember.create({data:{workspaceId:workspace.id,userId:admin.id,role:'owner'}});
+      },{isolationLevel:'Serializable'});
+      console.log('OJP_ADMIN_PROVISIONED: configured admin created; no password set');
+    }else if(summary.rows.length!==1||summary.rows[0].role!=='ADMIN'){
+      throw Error('Admin account target is ambiguous; no account changes made');
+    }else console.log('OJP_ADMIN_EXISTS: configured admin already present; no account changes made');
+    const checked=await adminSummary(db);
+    if(checked.rows.length!==1||checked.rows[0].role!=='ADMIN')throw Error('Configured admin not verified');
+    const origin='https://open-job-pulse.vercel.app';
+    const ready=await fetch(origin+'/api/health/ready',{cache:'no-store',signal:AbortSignal.timeout(15000),redirect:'error'});
+    console.log('OJP_READY_HTTP:',ready.status);
+    if(ready.status!==200)throw Error('Production readiness check failed; no reset email requested');
+    const reset=await fetch(origin+'/api/auth/forgot-password',{method:'POST',headers:{'content-type':'application/json',origin},body:JSON.stringify({email}),cache:'no-store',redirect:'error',signal:AbortSignal.timeout(85000)});
+    console.log('OJP_RESET_HTTP:',reset.status);
+    if(!reset.ok)throw Error('Recovery request failed; inspect production runtime logs');
+    console.log('OJP_RESET_REQUEST_ACCEPTED: confirm mail delivery in runtime logs or inbox');
   }finally{await db.$disconnect();}
 }
 main().catch(e=>{console.error('OJP_OPERATION_STOP:',e instanceof Error && !/postgres(?:ql)?:\/\//i.test(e.message)?e.message.split('\n')[0]:'Operation failed');process.exitCode=1;});
