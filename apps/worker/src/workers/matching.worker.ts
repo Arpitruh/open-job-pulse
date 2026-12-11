@@ -1,228 +1,157 @@
 import { Worker, type Job } from "bullmq";
 import { redisConnection, dispatchQueue } from "@ojp/queue";
 import { db } from "@ojp/db";
-import type { MatchJobsJob } from "@ojp/queue";
+import type { MatchJobsJob, RefreshProfileJob } from "@ojp/queue";
+import { ensureListingVector, refreshProfileVector } from "../embeddings";
+import { scoreListing, type Listing, type MatchResult, type Profile } from "../matching/scoring";
 
-// Hard constraint filters
-function passesHardFilters(
-  listing: any,
-  profile: any,
-): { passes: boolean; penalised: string[] } {
-  const penalised: string[] = [];
+// How far back a profile refresh looks for existing listings, and how many.
+const REFRESH_LOOKBACK_DAYS = Number(process.env.MATCH_REFRESH_LOOKBACK_DAYS ?? 30);
+const REFRESH_MAX_LISTINGS = Number(process.env.MATCH_REFRESH_MAX_LISTINGS ?? 500);
 
-  // Salary filter
-  if (
-    profile.minimumSalary &&
-    listing.baseSalaryMax &&
-    listing.baseSalaryMax < profile.minimumSalary
-  ) {
-    penalised.push(`Salary below minimum ($${profile.minimumSalary / 1000}k)`);
+async function createMatch(
+  listing: Listing,
+  profile: Profile,
+  result: MatchResult,
+  options: { notifyInstantly: boolean }
+): Promise<boolean> {
+  const workspace = await db.workspaceMember.findFirst({
+    where: { userId: profile.userId },
+    select: { workspaceId: true },
+  });
+  if (!workspace) return false;
+
+  let match;
+  try {
+    match = await db.jobMatch.create({
+      data: {
+        workspaceId: workspace.workspaceId,
+        userId: profile.userId,
+        jobListingId: listing.id,
+        similarityScore: result.similarityScore,
+        scoreBreakdown: result.scoreBreakdown,
+        status: "DISCOVERED",
+        activityLog: {
+          create: {
+            type: "status_change",
+            payload: { from: null, to: "DISCOVERED", changedAt: new Date().toISOString(), autoMatched: true },
+          },
+        },
+      },
+    });
+  } catch (error: any) {
+    // A listing job and a profile refresh can race to create the same match.
+    if (error?.code === "P2002") return false;
+    throw error;
   }
 
-  // Work mode filter
-  if (profile.preferredMode === "REMOTE" && listing.workMode === "ON_SITE") {
-    penalised.push("On-site role (remote required)");
+  if (!options.notifyInstantly) return true;
+
+  const prefs = await db.userProfile.findUnique({
+    where: { userId: profile.userId },
+    select: { telegramChatId: true, emailDigest: true },
+  });
+
+  if (prefs?.telegramChatId) {
+    await dispatchQueue.add(
+      "send-telegram",
+      { userId: profile.userId, jobMatchId: match.id, chatId: prefs.telegramChatId },
+      { jobId: `telegram-${match.id}`, attempts: 3 },
+    );
   }
 
-  // Exclusion keywords
-  const descLower = listing.descriptionRaw.toLowerCase();
-  const titleLower = listing.jobTitle.toLowerCase();
-  const combined = `${descLower} ${titleLower}`;
-
-  for (const term of profile.excludedTerms ?? []) {
-    if (combined.includes(term.toLowerCase())) {
-      penalised.push(`Excluded term: "${term}"`);
-    }
+  if (prefs?.emailDigest === "instant") {
+    await dispatchQueue.add(
+      "send-email-digest",
+      { userId: profile.userId, digestType: "instant" },
+      { jobId: `email-instant-${match.id}`, attempts: 3 },
+    );
   }
-
-  return { passes: penalised.length === 0, penalised };
+  return true;
 }
 
-// Check if title matches target patterns
-function matchesTargetTitles(
-  jobTitle: string,
-  targetTitles: string[],
-): { matches: boolean; matched: string[] } {
-  if (!targetTitles || targetTitles.length === 0) {
-    return { matches: true, matched: [] };
+const listingSelect = {
+  id: true, jobTitle: true, companyName: true, descriptionRaw: true, workMode: true, baseSalaryMax: true,
+} as const;
+
+const profileSelect = {
+  userId: true, minimumSalary: true, preferredMode: true, excludedTerms: true,
+  targetTitles: true, parsedSkills: true, embeddingEngine: true,
+} as const;
+
+// Free accounts have no subscription record; paid ones must be active or trialing.
+const eligibleUser = {
+  OR: [
+    { subscription: null },
+    { subscription: { status: { in: ["TRIALING", "ACTIVE"] as Array<"TRIALING" | "ACTIVE"> } } },
+  ],
+};
+
+// ── New listing → match against every eligible profile ────────────────────────
+async function matchListing({ jobListingId }: MatchJobsJob) {
+  const listing = await db.jobListing.findUnique({
+    where: { id: jobListingId },
+    select: { ...listingSelect, isFlagged: true },
+  });
+  if (!listing || listing.isFlagged) return;
+
+  await ensureListingVector(listing.id);
+
+  const profiles = await db.userProfile.findMany({ where: { user: eligibleUser }, select: profileSelect });
+  const alreadyMatched = new Set(
+    (await db.jobMatch.findMany({ where: { jobListingId }, select: { userId: true } })).map((m) => m.userId)
+  );
+
+  let created = 0;
+  for (const profile of profiles) {
+    if (alreadyMatched.has(profile.userId)) continue;
+    const result = await scoreListing(listing, profile);
+    if (result && (await createMatch(listing, profile, result, { notifyInstantly: true }))) created++;
   }
 
-  const matched: string[] = [];
-  const titleLower = jobTitle.toLowerCase();
+  console.log(`[Matching] ${listing.jobTitle} @ ${listing.companyName}: ${created} matches`);
+}
 
-  for (const pattern of targetTitles) {
-    const cleaned = pattern
-      .replace(/\*/g, ".*")
-      .replace(/\?/g, ".")
-      .toLowerCase();
-    try {
-      const regex = new RegExp(cleaned, "i");
-      if (regex.test(titleLower)) {
-        matched.push(pattern);
-      }
-    } catch {
-      if (titleLower.includes(pattern.replace(/\*/g, "").toLowerCase())) {
-        matched.push(pattern);
-      }
-    }
+// ── Profile changed → re-embed and match against recent listings ──────────────
+async function refreshProfile({ userId }: RefreshProfileJob) {
+  const profile = await db.userProfile.findFirst({
+    where: { userId, user: eligibleUser },
+    select: profileSelect,
+  });
+  if (!profile) return;
+
+  const hasVector = await refreshProfileVector(userId);
+  // Re-read: refreshProfileVector records which engine produced the vector.
+  const current = await db.userProfile.findUniqueOrThrow({ where: { userId }, select: profileSelect });
+
+  const since = new Date(Date.now() - REFRESH_LOOKBACK_DAYS * 86_400_000);
+  const listings = await db.jobListing.findMany({
+    where: { isFlagged: false, discoveredAt: { gte: since }, matches: { none: { userId } } },
+    orderBy: { discoveredAt: "desc" },
+    take: REFRESH_MAX_LISTINGS,
+    select: listingSelect,
+  });
+
+  let created = 0;
+  for (const listing of listings) {
+    if (hasVector) await ensureListingVector(listing.id);
+    const result = await scoreListing(listing, current);
+    // Backfilled matches go to the board and digests, not one Telegram
+    // message per listing.
+    if (result && (await createMatch(listing, current, result, { notifyInstantly: false }))) created++;
   }
 
-  return { matches: matched.length > 0, matched };
+  console.log(
+    `[Matching] Profile refresh ${userId}: ${created} new matches from ${listings.length} recent listings` +
+      (hasVector ? "" : " (keyword matching, no profile vector)")
+  );
 }
 
 export const matchingWorker = new Worker(
   "matching",
-  async (job: Job<MatchJobsJob>) => {
-    const { jobListingId } = job.data;
-
-    // Fetch the listing
-    const listing = await db.jobListing.findUnique({
-      where: { id: jobListingId },
-    });
-
-    if (!listing || listing.isFlagged) return;
-
-    // Include free accounts with no subscription record. Existing paid users
-    // remain eligible only while their subscription is active or trialing.
-    const users = await db.userProfile.findMany({
-      where: {
-        user: {
-          OR: [
-            { subscription: null },
-            { subscription: { status: { in: ["TRIALING", "ACTIVE"] } } },
-          ],
-        },
-      },
-    });
-
-    let matchesCreated = 0;
-
-    for (const profile of users) {
-      // Skip if already matched
-      const existing = await db.jobMatch.findFirst({
-        where: { userId: profile.userId, jobListingId },
-      });
-      if (existing) continue;
-
-      // ── Stage 1: Hard filters ──────────────────────────────────────────
-      const { passes, penalised } = passesHardFilters(listing, profile);
-
-      if (!passes) continue;
-
-      // ── Stage 1b: Title matching ───────────────────────────────────────
-      const { matches: titleMatches, matched: matchedTitles } =
-        matchesTargetTitles(listing.jobTitle, profile.targetTitles);
-
-      // Soft filter — don't skip, but apply score penalty for non-matching titles
-      const titleBoost = profile.targetTitles.length === 0 ? 0 : titleMatches ? 0.2 : -0.1;
-      // ── Stage 2: Vector similarity ────────────────────────────────────
-      // Prisma's unmapped fields use quoted camelCase SQL column names.
-      // Missing vectors fall back to transparent keyword overlap rather than
-      // claiming an arbitrary 50% semantic similarity.
-      const scoreBreakdown: { matched: string[]; penalised: string[] } = {
-        matched: [...matchedTitles],
-        penalised,
-      };
-      let semanticScore: number | null = null;
-      try {
-        const rows = profile.embeddingEngine === "LOCAL_MINILM"
-          ? await db.$queryRaw<Array<{ similarity: number | null }>>`
-              SELECT 1 - (p."profileVector384" <=> j."listingVector384") AS similarity
-              FROM user_profiles p CROSS JOIN job_listings j
-              WHERE p."userId" = ${profile.userId} AND j.id = ${jobListingId}
-                AND p."profileVector384" IS NOT NULL
-                AND j."listingVector384" IS NOT NULL
-            `
-          : await db.$queryRaw<Array<{ similarity: number | null }>>`
-              SELECT 1 - (p."profileVector1536" <=> j."listingVector1536") AS similarity
-              FROM user_profiles p CROSS JOIN job_listings j
-              WHERE p."userId" = ${profile.userId} AND j.id = ${jobListingId}
-                AND p."profileVector1536" IS NOT NULL
-                AND j."listingVector1536" IS NOT NULL
-            `;
-        if (rows[0]?.similarity != null) semanticScore = Number(rows[0].similarity);
-      } catch (error) {
-        console.warn(`[Matching] Vector lookup unavailable for ${profile.userId}:`, error);
-      }
-
-      let similarityScore: number;
-      if (semanticScore === null || !Number.isFinite(semanticScore)) {
-        const text = `${listing.jobTitle} ${listing.descriptionRaw}`.toLowerCase();
-        const skills = profile.parsedSkills ?? [];
-        const matchedSkills = skills.filter((skill) => text.includes(skill.toLowerCase()));
-        scoreBreakdown.matched.push(...matchedSkills);
-        // With no vectors and no skills, do not invent a confident match.
-        if (!skills.length && !matchedTitles.length) continue;
-        similarityScore = skills.length ? matchedSkills.length / skills.length : 0;
-      } else {
-        similarityScore = semanticScore;
-      }
-      similarityScore = Math.max(0, Math.min(1, similarityScore + titleBoost));
-      if (similarityScore < 0.15) continue;
-
-      // ── Create match record ────────────────────────────────────────────
-      // Get workspace
-      const workspace = await db.workspaceMember.findFirst({
-        where: { userId: profile.userId },
-        select: { workspaceId: true },
-      });
-
-      if (!workspace) continue;
-
-      const match = await db.jobMatch.create({
-        data: {
-          workspaceId: workspace.workspaceId,
-          userId: profile.userId,
-          jobListingId,
-          similarityScore,
-          scoreBreakdown,
-          status: "DISCOVERED",
-          activityLog: {
-            create: {
-              type: "status_change",
-              payload: {
-                from: null,
-                to: "DISCOVERED",
-                changedAt: new Date().toISOString(),
-                autoMatched: true,
-              },
-            },
-          },
-        },
-      });
-
-      matchesCreated++;
-
-      // ── Enqueue dispatch ───────────────────────────────────────────────
-      const profileWithTelegram = await db.userProfile.findUnique({
-        where: { userId: profile.userId },
-        select: { telegramChatId: true, emailDigest: true },
-      });
-
-      if (profileWithTelegram?.telegramChatId) {
-        await dispatchQueue.add(
-          "send-telegram",
-          {
-            userId: profile.userId,
-            jobMatchId: match.id,
-            chatId: profileWithTelegram.telegramChatId,
-          },
-          { jobId: `telegram-${match.id}`, attempts: 3 },
-        );
-      }
-
-      if (profileWithTelegram?.emailDigest === "instant") {
-        await dispatchQueue.add(
-          "send-email-digest",
-          { userId: profile.userId, digestType: "instant" },
-          { jobId: `email-instant-${match.id}`, attempts: 3 },
-        );
-      }
-    }
-
-    console.log(
-      `[Matching] ${listing.jobTitle} @ ${listing.companyName}: ${matchesCreated} matches`,
-    );
+  async (job: Job<MatchJobsJob | RefreshProfileJob>) => {
+    if (job.name === "refresh-profile") return refreshProfile(job.data as RefreshProfileJob);
+    return matchListing(job.data as MatchJobsJob);
   },
   {
     connection: redisConnection,

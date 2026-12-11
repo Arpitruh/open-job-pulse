@@ -16,7 +16,6 @@
     "@tiptap/extension-placeholder": "3.32.2",
     "@tiptap/react": "3.32.2",
     "@tiptap/starter-kit": "3.32.2",
-    "@xenova/transformers": "^1.4.3",
     "argon2": "0.45.2",
     "axios": "^1.7.2",
     "bullmq": "^5.12.0",

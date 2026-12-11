@@ -2,23 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { db } from "@ojp/db";
-
-// Tech skill keywords for extraction
-const TECH_SKILLS = [
-  "javascript","typescript","python","go","rust","java","kotlin","swift","c++","c#",
-  "react","next.js","vue","angular","svelte","node.js","express","fastapi","django",
-  "postgresql","mysql","mongodb","redis","elasticsearch","cassandra",
-  "aws","gcp","azure","docker","kubernetes","terraform","ansible","helm",
-  "graphql","rest","grpc","kafka","rabbitmq","nats",
-  "git","ci/cd","github actions","jenkins","argocd",
-  "machine learning","pytorch","tensorflow","langchain","openai",
-  "linux","bash","nginx","traefik",
-];
-
-function extractSkills(text: string): string[] {
-  const lower = text.toLowerCase();
-  return TECH_SKILLS.filter((skill) => lower.includes(skill.toLowerCase()));
-}
+import { extractSkills } from "@ojp/ai";
+import { enqueueProfileRefresh } from "@/lib/profile-refresh";
 
 export async function POST(req: NextRequest) {
   const session = await getServerSession(authOptions);
@@ -89,9 +74,12 @@ export async function POST(req: NextRequest) {
     },
   });
 
+  // Re-embed the profile and match it against recent listings in the background.
+  await enqueueProfileRefresh(session.user.id);
+
   return NextResponse.json({
     success: true,
     parsedSkills,
     charCount: rawText.length,
   });
-}
+}

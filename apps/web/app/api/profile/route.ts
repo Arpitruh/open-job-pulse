@@ -3,6 +3,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { db } from "@ojp/db";
 import { z } from "zod";
+import { enqueueProfileRefresh } from "@/lib/profile-refresh";
 
 const UpdateSchema = z.object({
   fullName: z.string().min(1).max(100),
@@ -50,5 +51,8 @@ export async function PUT(req: NextRequest) {
     },
   });
 
+  // Re-embed the profile and match it against recent listings in the background.
+  await enqueueProfileRefresh(session.user.id);
+
   return NextResponse.json({ success: true });
-}
+}

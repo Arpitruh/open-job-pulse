@@ -38,7 +38,6 @@
     "@tiptap/extension-placeholder": "3.32.2",
     "@tiptap/react": "3.32.2",
     "@tiptap/starter-kit": "3.32.2",
-    "@xenova/transformers": "^1.4.3",
     "eslint-config-next": "0.2.4",
     "next": "16.5.1",
     "node-cron": "4.6.0",

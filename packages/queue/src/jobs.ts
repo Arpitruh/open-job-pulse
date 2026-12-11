@@ -11,6 +11,11 @@ export interface MatchJobsJob {
   jobListingId: string;
 }
 
+/** Re-embed a user's profile and match it against recent listings. */
+export interface RefreshProfileJob {
+  userId: string;
+}
+
 // ─── Dispatch Jobs ───────────────────────────────────────────────
 export interface SendTelegramJob {
   userId: string;
@@ -55,4 +60,4 @@ export interface TrialExpiryReminderJob {
   userId: string;
   email: string;
   daysLeft: number;
-}
+}
