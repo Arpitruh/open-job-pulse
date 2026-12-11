@@ -28,3 +28,4 @@ db.$use(async (params: Prisma.MiddlewareParams, next: (params: Prisma.Middleware
 });
 
 export * from "@prisma/client";
+export * from "./plan";

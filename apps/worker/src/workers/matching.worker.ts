@@ -1,6 +1,6 @@
 import { Worker, type Job } from "bullmq";
 import { redisConnection, dispatchQueue } from "@ojp/queue";
-import { db } from "@ojp/db";
+import { db, FREE_WEEKLY_MATCH_LIMIT, freeTierWindowStart, planTier } from "@ojp/db";
 import type { MatchJobsJob, RefreshProfileJob } from "@ojp/queue";
 import { ensureListingVector, refreshProfileVector } from "../embeddings";
 import { scoreListing, type Listing, type MatchResult, type Profile } from "../matching/scoring";
@@ -24,18 +24,34 @@ const listingSelect = {
 const profileSelect = {
   userId: true, minimumSalary: true, preferredMode: true, excludedTerms: true,
   targetTitles: true, parsedSkills: true, embeddingEngine: true,
-  telegramChatId: true, emailDigest: true,
+  telegramChatId: true, emailDigest: true, webhookUrl: true,
+  user: { select: { subscription: { select: { status: true, trialEnd: true } } } },
 } as const;
 
-type MatchProfile = Profile & { telegramChatId: string | null; emailDigest: string };
-
-// Free accounts have no subscription record; paid ones must be active or trialing.
-const eligibleUser = {
-  OR: [
-    { subscription: null },
-    { subscription: { status: { in: ["TRIALING", "ACTIVE"] as Array<"TRIALING" | "ACTIVE"> } } },
-  ],
+type MatchProfile = Profile & {
+  telegramChatId: string | null;
+  emailDigest: string;
+  webhookUrl: string | null;
+  user: { subscription: { status: string; trialEnd: Date | null } | null };
 };
+
+/**
+ * Matches each free-tier user may still receive this rolling week, keyed by
+ * userId. Paid users are absent (unlimited). Every user is eligible for
+ * matching; lapsed subscribers fall back to the free cap instead of losing it.
+ */
+async function freeTierAllowance(profiles: MatchProfile[]): Promise<Map<string, number>> {
+  const freeIds = profiles.filter((p) => planTier(p.user.subscription) === "free").map((p) => p.userId);
+  const allowance = new Map<string, number>(freeIds.map((id) => [id, FREE_WEEKLY_MATCH_LIMIT]));
+  if (!freeIds.length) return allowance;
+  const used = await db.jobMatch.groupBy({
+    by: ["userId"],
+    where: { userId: { in: freeIds }, createdAt: { gte: freeTierWindowStart() } },
+    _count: { _all: true },
+  });
+  for (const row of used) allowance.set(row.userId, Math.max(0, FREE_WEEKLY_MATCH_LIMIT - row._count._all));
+  return allowance;
+}
 
 /** userId → workspaceId (oldest membership), loaded in one query. */
 async function workspaceByUser(where: object): Promise<Map<string, string>> {
@@ -104,6 +120,14 @@ async function createMatch(
       { jobId: `email-instant-${match.id}`, attempts: 3 },
     );
   }
+
+  if (profile.webhookUrl) {
+    await dispatchQueue.add(
+      "send-webhook",
+      { userId: profile.userId, jobMatchId: match.id, webhookUrl: profile.webhookUrl },
+      { jobId: `webhook-${match.id}`, attempts: 5 },
+    );
+  }
   return true;
 }
 
@@ -120,32 +144,38 @@ async function matchListing({ jobListingId }: MatchJobsJob) {
   await ensureListingVector(listing.id);
 
   const [profiles, existing, workspaces, similarities] = await Promise.all([
-    db.userProfile.findMany({ where: { user: eligibleUser }, select: profileSelect }),
+    db.userProfile.findMany({ select: profileSelect }),
     db.jobMatch.findMany({ where: { jobListingId }, select: { userId: true } }),
-    workspaceByUser({ user: eligibleUser }),
+    workspaceByUser({}),
     similaritiesForListing(listing.id),
   ]);
   const alreadyMatched = new Set(existing.map((m) => m.userId));
+  const allowance = await freeTierAllowance(profiles);
 
   let created = 0;
+  let capped = 0;
   for (const profile of profiles) {
     if (alreadyMatched.has(profile.userId)) continue;
     const workspaceId = workspaces.get(profile.userId);
     if (!workspaceId) continue;
     const result = scoreListing(listing, profile, similarities.get(profile.userId) ?? null);
-    if (result && (await createMatch(listing, profile, workspaceId, result, { notifyInstantly: true }))) created++;
+    if (!result) continue;
+    const remaining = allowance.get(profile.userId);
+    if (remaining !== undefined && remaining <= 0) { capped++; continue; }
+    if (await createMatch(listing, profile, workspaceId, result, { notifyInstantly: true })) {
+      created++;
+      if (remaining !== undefined) allowance.set(profile.userId, remaining - 1);
+    }
   }
 
   console.log(
-    `[Matching] ${listing.jobTitle} @ ${listing.companyName}: ${created} matches from ${profiles.length} profiles`
+    `[Matching] ${listing.jobTitle} @ ${listing.companyName}: ${created} matches from ${profiles.length} profiles` +
+      (capped ? ` (${capped} free-tier users at their weekly limit)` : "")
   );
 }
 
 // ── Profile changed → re-embed and match against recent listings ──────────────
 async function refreshProfile({ userId }: RefreshProfileJob) {
-  const eligible = await db.userProfile.count({ where: { userId, user: eligibleUser } });
-  if (!eligible) return;
-
   const hasVector = await refreshProfileVector(userId);
   // Read after refreshProfileVector, which records the engine it used.
   const profile = await db.userProfile.findUniqueOrThrow({ where: { userId }, select: profileSelect });
@@ -166,12 +196,19 @@ async function refreshProfile({ userId }: RefreshProfileJob) {
     ? await similaritiesForProfile(userId, listings.map((l) => l.id))
     : new Map<string, number>();
 
+  // Free tier: keep only the best-scoring matches that fit this week's allowance.
+  const remaining = (await freeTierAllowance([profile])).get(userId) ?? Infinity;
+  const scored = listings
+    .map((listing) => ({ listing, result: scoreListing(listing, profile, similarities.get(listing.id) ?? null) }))
+    .filter((s): s is { listing: (typeof listings)[number]; result: MatchResult } => s.result !== null)
+    .sort((a, b) => b.result.similarityScore - a.result.similarityScore);
+
   let created = 0;
-  for (const listing of listings) {
-    const result = scoreListing(listing, profile, similarities.get(listing.id) ?? null);
+  for (const { listing, result } of scored) {
+    if (created >= remaining) break;
     // Backfilled matches go to the board and digests, not one Telegram
-    // message per listing.
-    if (result && (await createMatch(listing, profile, workspaceId, result, { notifyInstantly: false }))) created++;
+    // message (or webhook call) per listing.
+    if (await createMatch(listing, profile, workspaceId, result, { notifyInstantly: false })) created++;
   }
 
   console.log(

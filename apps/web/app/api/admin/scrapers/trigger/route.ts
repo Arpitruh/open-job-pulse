@@ -27,6 +27,9 @@ export async function POST(req: NextRequest) {
   if (!scraper) {
     return NextResponse.json({ error: "Scraper not found" }, { status: 404 });
   }
+  if (scraper.approvalStatus !== "APPROVED") {
+    return NextResponse.json({ error: "Approve this source before running it" }, { status: 409 });
+  }
 
   await ingestionQueue.add(
     "run-scraper",
@@ -49,4 +52,4 @@ export async function POST(req: NextRequest) {
   });
 
   return NextResponse.json({ success: true });
-}
+}

@@ -1,5 +1,5 @@
 import { Worker, type Job } from "bullmq";
-import { redisConnection, matchingQueue } from "@ojp/queue";
+import { redisConnection, matchingQueue, dispatchQueue } from "@ojp/queue";
 import { db } from "@ojp/db";
 import { GreenhouseScraper } from "../scrapers/greenhouse.scraper";
 import { LeverScraper } from "../scrapers/lever.scraper";
@@ -43,8 +43,8 @@ export const ingestionWorker = new Worker(
       where: { id: scraperConfigId },
     });
 
-    if (!scraperConfig || !scraperConfig.enabled) {
-      console.log(`[Ingestion] Scraper ${scraperConfigId} not found or disabled`);
+    if (!scraperConfig || !scraperConfig.enabled || scraperConfig.approvalStatus !== "APPROVED") {
+      console.log(`[Ingestion] Scraper ${scraperConfigId} not found, disabled or not approved`);
       return;
     }
 
@@ -114,7 +114,17 @@ export const ingestionWorker = new Worker(
         console.error(
           `[Ingestion] ALERT: ${updated.label} has failed ${updated.consecutiveFails} times`
         );
-        // Admin email notification would go here
+      }
+      // Email the admin once per failure streak, when it reaches 3. A success
+      // resets consecutiveFails, so the next streak alerts again.
+      if (updated?.consecutiveFails === 3) {
+        await dispatchQueue
+          .add(
+            "send-scraper-alert",
+            { scraperConfigId, consecutiveFails: 3, lastError: String(err?.message ?? err) },
+            { jobId: `scraper-alert-${scraperConfigId}-${Date.now()}`, attempts: 3 }
+          )
+          .catch((alertErr: unknown) => console.error("[Ingestion] Could not queue admin alert:", alertErr));
       }
 
       if (!isBotBlocked) throw err; // Re-throw for BullMQ retry
@@ -133,4 +143,4 @@ ingestionWorker.on("completed", (job) => {
 
 ingestionWorker.on("failed", (job, err) => {
   console.error(`[Ingestion Worker] ✗ ${job?.id}:`, err.message);
-});
+});

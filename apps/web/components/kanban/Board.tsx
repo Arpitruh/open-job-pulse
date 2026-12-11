@@ -24,7 +24,7 @@ interface Props {
 }
 
 export default function Board({ initialMatches, hasAiKey, creditBalance }: Props) {
-  const { matches, loading, updateStatus, updateNotes, syncStatus, addMatch, getColumn } =
+  const { matches, loading, updateStatus, updateNotes, syncStatus, addMatch, setFollowUp, getColumn } =
     useKanban(initialMatches);
 
   const [selectedMatch, setSelectedMatch] = useState<JobMatch | null>(null);
@@ -120,6 +120,7 @@ export default function Board({ initialMatches, hasAiKey, creditBalance }: Props
           onClose={() => setSelectedMatch(null)}
           onStatusChange={updateStatus}
           onNotesSave={updateNotes}
+          onFollowUpSaved={setFollowUp}
           hasAiKey={hasAiKey}
           creditBalance={creditBalance}
         />

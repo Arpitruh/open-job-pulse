@@ -16,6 +16,7 @@ import {
 import { formatDistanceToNow, format } from "date-fns";
 import { toast } from "sonner";
 import type { JobMatch, MatchStatus } from "@/hooks/useKanban";
+import FollowUpReminder from "./FollowUpReminder";
 
 const STATUS_OPTIONS: { value: MatchStatus; label: string }[] = [
   { value: "DISCOVERED", label: "Discovered" },
@@ -34,6 +35,7 @@ interface Props {
   onClose: () => void;
   onStatusChange: (matchId: string, status: MatchStatus) => void;
   onNotesSave: (matchId: string, notes: string) => void;
+  onFollowUpSaved: (matchId: string, followUpAt: string | null, followUpNote: string | null) => void;
   hasAiKey: boolean;
   creditBalance: number;
 }
@@ -43,6 +45,7 @@ export default function JobDetailPanel({
   onClose,
   onStatusChange,
   onNotesSave,
+  onFollowUpSaved,
   hasAiKey,
   creditBalance,
 }: Props) {
@@ -305,6 +308,14 @@ async function handleGenerateCoverLetter() {
                   Save Notes
                 </button>
               </div>
+
+              <FollowUpReminder
+                matchId={match.id}
+                followUpAt={match.followUpAt ?? null}
+                followUpNote={match.followUpNote ?? null}
+                followUpSentAt={match.followUpSentAt ?? null}
+                onSaved={(at, note) => onFollowUpSaved(match.id, at, note)}
+              />
             </div>
           )}
 
@@ -458,4 +469,4 @@ async function handleGenerateCoverLetter() {
       </div>
     </>
   );
-}
+}

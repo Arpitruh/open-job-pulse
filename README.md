@@ -38,17 +38,17 @@ I wanted to spend less time checking job boards and sorting through unrelated li
 ### 📬 Real-Time Omnichannel Alerts
 - **Interactive Telegram Bot:** Receive rich job cards with inline keyboard buttons (**Apply**, **Save**, **Archive**, **Reject**) that mutate application state directly from chat.
 - **Two-Way Browser Sync:** Clicking an action in Telegram updates your web Kanban board in `<2 seconds` via SSE.
-- **Email Digests & Webhooks:** Instant, daily, or weekly summaries via Resend/SMTP, plus outbound JSON webhooks for Discord, Slack, Zapier, or n8n.
+- **Email Digests & Webhooks:** Instant, daily, or weekly summaries via the Notification Service, plus outbound JSON webhooks for Discord, Slack, Zapier, or n8n. Each webhook request is signed (`X-OJP-Signature`: HMAC-SHA256 of `timestamp.body`) and only public `https://` URLs are accepted.
 
 ### 🗂️ Application CRM & Kanban Tracker
 - **5-Stage Drag-and-Drop Board:** Track roles across *Saved → Applied → Interviewing → Offer → Archived*.
 - **Immutable Activity Audit Log:** Automatic timestamping for every status change, alert dispatch, and AI generation.
-- **Rich Interview Notes:** Store recruiter contacts, compensation bands, and follow-up reminders per role.
+- **Notes & Follow-up Reminders:** Keep notes per role and set a follow-up date; you get a Telegram and/or email nudge when it is due.
 
 ### 💳 SaaS-Ready Monetization & Anti-Abuse
-- **Flexible Billing:** 7-day cardless free trial, Weekly/Monthly/Yearly Stripe subscriptions, and one-time credit top-up packs with idempotent webhook handling.
+- **Free Tier & Flexible Billing:** Free accounts get job matching capped at `FREE_WEEKLY_MATCH_LIMIT` new matches per rolling week (default 25); trialing and paid subscribers get unlimited matching. Lapsed subscriptions fall back to the free tier. Weekly/Monthly/Yearly Stripe subscriptions and one-time credit top-up packs, with idempotent webhook handling.
 - **3-Point Identity Lock:** Prevents free-trial abuse by hashing Email + Twilio Phone OTP + LinkedIn OAuth `sub` claims via SHA-256 in a `blocked_identities` table.
-- **Admin Command Center:** Monitor MRR, churn, plan distribution, credit audit logs, and scraper queue health with manual trigger overrides.
+- **Admin Command Center:** Monitor MRR, churn, plan distribution, credit audit logs, and scraper queue health with manual trigger overrides. Users propose job sources; admins approve them before they feed the shared listing pool. The admin is emailed when a source fails 3 runs in a row.
 
 ---
 
@@ -60,7 +60,7 @@ I wanted to spend less time checking job boards and sorting through unrelated li
 | **LLM Prompts & Keys** | Proxied and logged on vendor servers | Direct BYOK (OpenAI / Anthropic) encrypted with AES-256 |
 | **Behavioral Telemetry** | Heavy ad-tech & session tracking | Zero Google Analytics, Mixpanel, or third-party trackers |
 | **Identity Blacklisting** | Plaintext PII retention | Irreversible SHA-256 identity hashes |
-| **GDPR Compliance** | Buried manual support tickets | 1-click full JSON/ZIP export & cascading hard-delete |
+| **GDPR Compliance** | Buried manual support tickets | 1-click JSON export & self-service account deletion |
 
 ---
 

@@ -30,8 +30,19 @@ export interface SendEmailDigestJob {
 
 export interface SendWebhookJob {
   userId: string;
+  /** URL at enqueue time; the worker re-reads the profile and uses the current one. */
   webhookUrl: string;
   jobMatchId: string;
+}
+
+export interface SendFollowUpReminderJob {
+  jobMatchId: string;
+}
+
+export interface SendScraperAlertJob {
+  scraperConfigId: string;
+  consecutiveFails: number;
+  lastError: string;
 }
 
 // ─── AI Jobs ─────────────────────────────────────────────────────

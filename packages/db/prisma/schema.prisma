@@ -69,6 +69,13 @@ enum OptimizationStatus {
   FAILED
 }
 
+// Users propose job sources; admins approve them before they feed the shared pool.
+enum ScraperApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
 enum ScraperAdapterType {
   GREENHOUSE
   LEVER
@@ -173,6 +180,11 @@ model UserProfile {
   // Notification preferences
   telegramChatId   String?
   emailDigest      String          @default("daily") // "instant" | "daily" | "weekly" | "none"
+
+  // Outbound webhook for new matches (Slack, Discord, Zapier, n8n).
+  // Each delivery is signed with HMAC-SHA256 using webhookSecret.
+  webhookUrl       String?
+  webhookSecret    String?
 
   updatedAt        DateTime        @updatedAt
 
@@ -301,10 +313,18 @@ model ScraperConfig {
   lastRunError   String?
   jobsIngested   Int                @default(0)
   consecutiveFails Int              @default(0)
+
+  // Existing scrapers stay approved; user proposals start as PENDING.
+  approvalStatus ScraperApprovalStatus @default(APPROVED)
+  requestedById  String?            // user who proposed it
+  reviewedById   String?            // admin who approved or rejected it
+  reviewedAt     DateTime?
+  reviewNote     String?
   createdAt      DateTime           @default(now())
   updatedAt      DateTime           @updatedAt
 
   @@index([workspaceId, enabled])
+  @@index([approvalStatus])
   @@map("scraper_configs")
 }
 
@@ -370,6 +390,12 @@ model JobMatch {
   resumeVersionId String?
 
   notes           String?           @db.Text
+
+  // Follow-up reminder: a nudge is sent once when followUpAt passes.
+  followUpAt      DateTime?
+  followUpNote    String?
+  followUpSentAt  DateTime?
+
   activityLog     ActivityEntry[]
 
   // AI features attached to this match
@@ -382,6 +408,8 @@ model JobMatch {
   @@unique([userId, jobListingId])
   @@index([workspaceId, status])
   @@index([userId, status])
+  @@index([userId, createdAt]) // free-tier weekly match count
+  @@index([followUpAt])        // due reminders
   @@map("job_matches")
 }
 

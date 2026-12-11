@@ -1,7 +1,7 @@
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { redirect } from "next/navigation";
-import { db } from "@ojp/db";
+import { db, FREE_WEEKLY_MATCH_LIMIT, freeTierWindowStart, planTier } from "@ojp/db";
 import Sidebar from "@/components/dashboard/Sidebar";
 import DashboardHeader from "@/components/dashboard/DashboardHeader";
 
@@ -24,6 +24,17 @@ export default async function DashboardLayout({
       select: { creditBalance: true, fullName: true },
     }),
   ]);
+
+  // Free tier (no plan, expired trial or lapsed subscription): weekly match cap.
+  const freeTier =
+    planTier(subscription) === "free"
+      ? {
+          used: await db.jobMatch.count({
+            where: { userId: session.user.id, createdAt: { gte: freeTierWindowStart() } },
+          }),
+          limit: FREE_WEEKLY_MATCH_LIMIT,
+        }
+      : null;
 
   const trialDaysLeft =
     subscription?.status === "TRIALING" && subscription.trialEnd
@@ -54,6 +65,7 @@ export default async function DashboardLayout({
             trialDaysLeft,
           }}
           creditBalance={profile?.creditBalance ?? 0}
+          freeTier={freeTier}
         />
 
         {/* Page content */}
@@ -61,4 +73,4 @@ export default async function DashboardLayout({
       </div>
     </div>
   );
-}
+}

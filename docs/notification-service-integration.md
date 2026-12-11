@@ -82,3 +82,15 @@ binding. Notification requests expire with the reset token.
 ## Registration welcome email
 
 After account creation commits, the web application calls `POST /api/v1/notifications/events/user.registered` with `userId`, `email` and `name`. Configure a published welcome template, `dashboardUrl` and `welcomeEnabled` for the OpenJobPulse application. Welcome delivery failure does not roll back registration. Verify a real welcome email and password reset before rollout. The existing Resend fallback for recovery is retained.
+
+## Follow-up reminders and scraper alerts (worker)
+
+The worker sends two more templated emails. Publish both templates under the OpenJobPulse application:
+
+| Template slug (env override) | Recipient | Payload fields |
+|---|---|---|
+| `openjobpulse-follow-up-reminder` (`NOTIFICATION_SERVICE_FOLLOW_UP_TEMPLATE`) | The user who set the reminder | `recipientName`, `jobTitle`, `companyName`, `note`, `applyUrl`, `boardUrl` |
+| `openjobpulse-scraper-alert` (`NOTIFICATION_SERVICE_SCRAPER_ALERT_TEMPLATE`) | `ADMIN_EMAIL` | `scraperLabel`, `adapterType`, `sourceUrl`, `consecutiveFails`, `lastError`, `adminUrl` |
+
+- A reminder is sent once when its time passes: by Telegram if the user connected it, and by email when the Notification Service is configured. Reminders whose channels all fail are retried 3 times.
+- A scraper alert is sent once per failure streak, when a source reaches 3 consecutive failed runs. Without `ADMIN_EMAIL` or Notification Service credentials, the worker only logs the alert.

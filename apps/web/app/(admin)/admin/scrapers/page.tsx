@@ -35,6 +35,13 @@ export default async function AdminScrapersPage() {
     },
   });
 
+  // Who proposed each source (requestedById is a plain id, not a relation).
+  const requesterIds = [...new Set(scrapers.map((s) => s.requestedById).filter((id): id is string => !!id))];
+  const requesters = requesterIds.length
+    ? await db.user.findMany({ where: { id: { in: requesterIds } }, select: { id: true, email: true } })
+    : [];
+  const emailById = new Map(requesters.map((u) => [u.id, u.email]));
+
   const serialized = scrapers.map((s) => ({
     id: s.id,
     label: s.label,
@@ -49,6 +56,10 @@ export default async function AdminScrapersPage() {
     consecutiveFails: s.consecutiveFails,
     workspaceName: s.workspace.name,
     requestsPerMin: s.requestsPerMin,
+    approvalStatus: s.approvalStatus,
+    requestedBy: s.requestedById ? emailById.get(s.requestedById) ?? "Unknown user" : null,
+    reviewNote: s.reviewNote,
+    createdAt: s.createdAt.toISOString(),
   }));
 
   return <ScraperHealth scrapers={serialized} workerHeartbeat={workerHeartbeat} redisConnected={redisConnected} />;

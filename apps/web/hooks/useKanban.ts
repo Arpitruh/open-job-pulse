@@ -18,6 +18,9 @@ export interface JobMatch {
   scoreBreakdown: any;
   notes: string | null;
   appliedAt: string | null;
+  followUpAt: string | null;
+  followUpNote: string | null;
+  followUpSentAt: string | null;
   createdAt: string;
   updatedAt: string;
   jobListing: {
@@ -109,6 +112,16 @@ export function useKanban(initialMatches: JobMatch[]) {
     );
   }, []);
 
+  // Called after a follow-up reminder is set or cleared.
+  const setFollowUp = useCallback(
+    (matchId: string, followUpAt: string | null, followUpNote: string | null) => {
+      setMatches((prev) =>
+        prev.map((m) => (m.id === matchId ? { ...m, followUpAt, followUpNote, followUpSentAt: null } : m))
+      );
+    },
+    []
+  );
+
   // Called by SSE when the worker creates a match: add the card once.
   const addMatch = useCallback((match: JobMatch) => {
     setMatches((prev) => (prev.some((m) => m.id === match.id) ? prev : [match, ...prev]));
@@ -119,5 +132,5 @@ export function useKanban(initialMatches: JobMatch[]) {
     [matches]
   );
 
-  return { matches, loading, updateStatus, updateNotes, syncStatus, addMatch, getColumn };
+  return { matches, loading, updateStatus, updateNotes, syncStatus, addMatch, setFollowUp, getColumn };
 }

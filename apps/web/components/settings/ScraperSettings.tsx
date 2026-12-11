@@ -25,6 +25,8 @@ interface Scraper {
   lastRunStatus: string | null;
   jobsIngested: number;
   consecutiveFails: number;
+  approvalStatus: "PENDING" | "APPROVED" | "REJECTED";
+  reviewNote: string | null;
 }
 
 interface Props {
@@ -74,7 +76,7 @@ export default function ScraperSettings({ scrapers, workspaceId }: Props) {
         toast.error(data.error ?? "Failed to add scraper");
         return;
       }
-      toast.success("Scraper added");
+      toast.success(data.pendingReview ? "Source proposed. An admin will review it before it runs." : "Source added");
       setAdding(false);
       setForm({
         label: "",
@@ -108,7 +110,8 @@ export default function ScraperSettings({ scrapers, workspaceId }: Props) {
         <div>
           <h1 className="text-xl font-bold text-gray-900">Job Sources</h1>
           <p className="text-sm text-gray-500 mt-0.5">
-            Configure which job boards to scrape
+            Propose job boards to scan. An admin reviews each source before it
+            runs, because approved sources are shared with every user.
           </p>
         </div>
         <button
@@ -116,7 +119,7 @@ export default function ScraperSettings({ scrapers, workspaceId }: Props) {
           className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-xl text-sm font-medium hover:bg-blue-700 transition-colors"
         >
           <Plus className="w-4 h-4" />
-          Add Source
+          Propose Source
         </button>
       </div>
 
@@ -192,7 +195,7 @@ export default function ScraperSettings({ scrapers, workspaceId }: Props) {
               className="flex-1 flex items-center justify-center gap-2 bg-blue-600 text-white rounded-lg py-2.5 text-sm font-medium hover:bg-blue-700 transition-colors disabled:opacity-60"
             >
               {saving && <Loader2 className="w-4 h-4 animate-spin" />}
-              Add Scraper
+              Submit for Review
             </button>
             <button
               onClick={() => setAdding(false)}
@@ -231,7 +234,17 @@ export default function ScraperSettings({ scrapers, workspaceId }: Props) {
                     <span className="text-xs bg-gray-100 text-gray-600 px-2 py-0.5 rounded-full">
                       {s.adapterType}
                     </span>
-                    {!s.enabled && (
+                    {s.approvalStatus === "PENDING" && (
+                      <span className="text-xs bg-amber-100 text-amber-700 px-2 py-0.5 rounded-full">
+                        Pending review
+                      </span>
+                    )}
+                    {s.approvalStatus === "REJECTED" && (
+                      <span className="text-xs bg-red-100 text-red-600 px-2 py-0.5 rounded-full">
+                        Rejected
+                      </span>
+                    )}
+                    {s.approvalStatus === "APPROVED" && !s.enabled && (
                       <span className="text-xs bg-red-100 text-red-600 px-2 py-0.5 rounded-full">
                         Disabled
                       </span>
@@ -240,6 +253,9 @@ export default function ScraperSettings({ scrapers, workspaceId }: Props) {
                   <p className="text-xs text-gray-400 mt-0.5 truncate">
                     {s.sourceUrl}
                   </p>
+                  {s.approvalStatus === "REJECTED" && s.reviewNote && (
+                    <p className="text-xs text-red-600 mt-1">Reviewer note: {s.reviewNote}</p>
+                  )}
                   <div className="flex items-center gap-3 mt-2 text-xs text-gray-500">
                     <span>
                       {s.lastRunStatus === "success" ? (
@@ -258,12 +274,15 @@ export default function ScraperSettings({ scrapers, workspaceId }: Props) {
                     <span>{s.jobsIngested.toLocaleString()} jobs ingested</span>
                   </div>
                 </div>
+                {s.approvalStatus !== "APPROVED" && (
                 <button
                   onClick={() => handleDelete(s.id)}
+                  title="Withdraw proposal"
                   className="p-1.5 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition-colors flex-shrink-0"
                 >
                   <Trash2 className="w-4 h-4" />
                 </button>
+                )}
               </div>
             </div>
           ))}
@@ -271,4 +290,4 @@ export default function ScraperSettings({ scrapers, workspaceId }: Props) {
       )}
     </div>
   );
-}
+}

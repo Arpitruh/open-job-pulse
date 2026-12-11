@@ -1,5 +1,5 @@
 import cron, { type ScheduledTask } from "node-cron";
-import { ingestionQueue, aiQueue } from "@ojp/queue";
+import { ingestionQueue, aiQueue, dispatchQueue } from "@ojp/queue";
 import { db } from "@ojp/db";
 
 // Keep exactly one cron task per scraper. Refreshes reconcile schedules rather
@@ -7,7 +7,8 @@ import { db } from "@ojp/db";
 const scraperTasks = new Map<string, { schedule: string; task: ScheduledTask }>();
 
 async function scheduleScrapers() {
-  const scrapers = await db.scraperConfig.findMany({ where: { enabled: true } });
+  // Only admin-approved sources run (user proposals start as PENDING).
+  const scrapers = await db.scraperConfig.findMany({ where: { enabled: true, approvalStatus: "APPROVED" } });
   const active = new Set(scrapers.map((s) => s.id));
 
   for (const [id, entry] of scraperTasks) {
@@ -33,7 +34,7 @@ async function scheduleScrapers() {
       try {
         // Load current configuration when the trigger fires, not stale closure data.
         const current = await db.scraperConfig.findUnique({ where: { id: scraper.id } });
-        if (!current?.enabled) return;
+        if (!current?.enabled || current.approvalStatus !== "APPROVED") return;
         await ingestionQueue.add("run-scraper", {
           scraperConfigId: current.id,
           workspaceId: current.workspaceId,
@@ -117,6 +118,38 @@ cron.schedule("0 3 * * *", async () => {
   console.log(`[Scheduler] Data retention: deleted ${deleted.count} old listings`);
 });
 
+// ── Follow-up reminders: every 5 minutes ──────────────────────────────────────
+// Each due reminder is claimed (followUpSentAt set) with a conditional update
+// before it is queued, so overlapping runs or several workers never send the
+// same reminder twice.
+cron.schedule("*/5 * * * *", async () => {
+  try {
+    const due = await db.jobMatch.findMany({
+      where: { followUpAt: { lte: new Date() }, followUpSentAt: null },
+      select: { id: true },
+      orderBy: { followUpAt: "asc" },
+      take: 200,
+    });
+    let queued = 0;
+    for (const { id } of due) {
+      const { count } = await db.jobMatch.updateMany({
+        where: { id, followUpSentAt: null },
+        data: { followUpSentAt: new Date() },
+      });
+      if (!count) continue;
+      await dispatchQueue.add(
+        "send-follow-up-reminder",
+        { jobMatchId: id },
+        { jobId: `follow-up-${id}-${Date.now()}`, attempts: 3, backoff: { type: "exponential", delay: 30_000 } }
+      );
+      queued++;
+    }
+    if (queued) console.log(`[Scheduler] Queued ${queued} follow-up reminders`);
+  } catch (error) {
+    console.error("[Scheduler] Follow-up reminder run failed:", error);
+  }
+});
+
 // ── Reload scrapers every hour (picks up new ones added via UI) ───────────────
 cron.schedule("0 * * * *", async () => {
   console.log("[Scheduler] Reloading scraper schedules");
@@ -128,4 +161,4 @@ scheduleScrapers().catch(console.error);
 
 console.log("⏰ Scheduler started");
 
-export {};
+export {};

@@ -50,6 +50,8 @@ export default async function KanbanPage() {
     createdAt: m.createdAt.toISOString(),
     updatedAt: m.updatedAt.toISOString(),
     appliedAt: m.appliedAt?.toISOString() ?? null,
+    followUpAt: m.followUpAt?.toISOString() ?? null,
+    followUpSentAt: m.followUpSentAt?.toISOString() ?? null,
     activityLog: m.activityLog.map((a) => ({
       ...a,
       createdAt: a.createdAt.toISOString(),
@@ -73,4 +75,4 @@ export default async function KanbanPage() {
       />
     </div>
   );
-}
+}

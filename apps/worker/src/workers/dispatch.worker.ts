@@ -7,8 +7,10 @@ import type {
   SendTelegramJob,
   SendEmailDigestJob,
   SendWebhookJob,
+  SendFollowUpReminderJob,
+  SendScraperAlertJob,
 } from "@ojp/queue";
-import axios from "axios";
+import { deliverWebhook, WebhookRejectedError } from "../notifications/webhook";
 
 
 export const dispatchWorker = new Worker(
@@ -20,7 +22,11 @@ export const dispatchWorker = new Worker(
       case "send-email-digest":
         return handleEmailDigest(job.data as SendEmailDigestJob);
       case "send-webhook":
-        return handleWebhook(job.data as SendWebhookJob);
+        return handleWebhook(job.data as SendWebhookJob, job);
+      case "send-follow-up-reminder":
+        return handleFollowUpReminder(job.data as SendFollowUpReminderJob);
+      case "send-scraper-alert":
+        return handleScraperAlert(job.data as SendScraperAlertJob);
       default:
         console.warn(`[Dispatch] Unknown job: ${job.name}`);
     }
@@ -146,15 +152,19 @@ async function handleEmailDigest(data: SendEmailDigestJob) {
   });
 }
 
-// ── Webhook dispatch ──────────────────────────────────────────────────────────
-async function handleWebhook(data: SendWebhookJob) {
+// ── Outbound webhook ──────────────────────────────────────────────────────────
+async function handleWebhook(data: SendWebhookJob, job: Job) {
+  // Use the URL and secret configured now, not when the match was queued.
+  const profile = await db.userProfile.findUnique({
+    where: { userId: data.userId },
+    select: { webhookUrl: true, webhookSecret: true },
+  });
+  if (!profile?.webhookUrl) return; // webhook removed since the job was queued
+
   const match = await db.jobMatch.findUnique({
     where: { id: data.jobMatchId },
-    include: {
-      jobListing: true,
-    },
+    include: { jobListing: true },
   });
-
   if (!match) return;
 
   const payload = {
@@ -164,6 +174,7 @@ async function handleWebhook(data: SendWebhookJob) {
     job: {
       title: match.jobListing.jobTitle,
       company: match.jobListing.companyName,
+      location: match.jobListing.locationRaw,
       workMode: match.jobListing.workMode,
       applyUrl: match.jobListing.applyUrl,
       salary: match.jobListing.baseSalaryMin
@@ -177,25 +188,145 @@ async function handleWebhook(data: SendWebhookJob) {
     matchedAt: match.createdAt,
   };
 
-  let delivered = false;
-  try {
-    await axios.post(data.webhookUrl, payload, {
-      timeout: 10_000,
-      headers: { "Content-Type": "application/json" },
+  const log = (delivered: boolean, error?: string) =>
+    db.notificationLog.create({
+      data: {
+        userId: data.userId,
+        channel: "webhook",
+        destination: profile.webhookUrl!,
+        payloadSnapshot: { matchId: match.id, attempt: job.attemptsMade + 1, ...(error ? { error } : {}) },
+        delivered,
+        retryCount: job.attemptsMade,
+      },
     });
-    delivered = true;
+
+  try {
+    await deliverWebhook({
+      url: profile.webhookUrl,
+      secret: profile.webhookSecret,
+      event: "job.matched",
+      deliveryId: match.id,
+      payload,
+    });
+    await log(true);
   } catch (err: any) {
-    console.error("[Dispatch] Webhook failed:", err.message);
+    const message = err?.response ? `HTTP ${err.response.status}` : String(err?.message ?? err).slice(0, 200);
+    await log(false, message);
+    if (err instanceof WebhookRejectedError) return; // invalid URL: retrying cannot help
+    throw new Error(`Webhook delivery failed: ${message}`); // BullMQ retries with backoff
+  }
+}
+
+function escapeHtml(value: string): string {
+  return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+// ── Follow-up reminder ────────────────────────────────────────────────────────
+// The scheduler claims due reminders (sets followUpSentAt) before queueing, so
+// each is sent at most once. Telegram when connected; email when the
+// Notification Service is configured. At least one channel must succeed.
+async function handleFollowUpReminder(data: SendFollowUpReminderJob) {
+  const match = await db.jobMatch.findUnique({
+    where: { id: data.jobMatchId },
+    include: {
+      jobListing: { select: { jobTitle: true, companyName: true, applyUrl: true } },
+      user: { select: { email: true, profile: { select: { fullName: true, telegramChatId: true } } } },
+    },
+  });
+  if (!match) return;
+
+  const { jobTitle, companyName, applyUrl } = match.jobListing;
+  const note = match.followUpNote?.trim() ?? "";
+  const boardUrl = new URL("/kanban", process.env.APP_URL ?? process.env.NEXTAUTH_URL ?? "http://localhost:3000").toString();
+  const channels: string[] = [];
+  const errors: string[] = [];
+
+  const chatId = match.user.profile?.telegramChatId;
+  if (chatId && process.env.TELEGRAM_BOT_TOKEN) {
+    try {
+      const text = [
+        "⏰ <b>Follow-up reminder</b>",
+        "",
+        `<b>${escapeHtml(jobTitle)}</b> at ${escapeHtml(companyName)}`,
+        note ? `📝 ${escapeHtml(note)}` : "",
+      ].filter(Boolean).join("\n");
+      await bot.telegram.sendMessage(chatId, text, {
+        parse_mode: "HTML",
+        reply_markup: { inline_keyboard: [[{ text: "🔗 View job", url: applyUrl }]] },
+      });
+      channels.push("telegram");
+    } catch (err: any) {
+      errors.push(`telegram: ${err?.message ?? err}`);
+    }
+  }
+
+  if (process.env.NOTIFICATION_SERVICE_URL && process.env.NOTIFICATION_SERVICE_API_KEY) {
+    try {
+      await sendTemplatedNotification({
+        recipient: match.user.email,
+        templateId: process.env.NOTIFICATION_SERVICE_FOLLOW_UP_TEMPLATE ?? "openjobpulse-follow-up-reminder",
+        payloadData: {
+          recipientName: match.user.profile?.fullName || "there",
+          jobTitle,
+          companyName,
+          note: note || "No note added.",
+          applyUrl,
+          boardUrl,
+        },
+        idempotencyKey: `openjobpulse:follow-up:${match.id}:${match.followUpAt?.toISOString() ?? ""}`,
+      });
+      channels.push("email");
+    } catch (err: any) {
+      errors.push(`email: ${err?.message ?? err}`);
+    }
   }
 
   await db.notificationLog.create({
     data: {
-      userId: data.userId,
-      channel: "webhook",
-      destination: data.webhookUrl,
-      payloadSnapshot: payload as any,
-      delivered,
+      userId: match.userId,
+      channel: channels.join("+") || "none",
+      destination: "follow-up-reminder",
+      payloadSnapshot: { matchId: match.id, channels, ...(errors.length ? { errors } : {}) },
+      delivered: channels.length > 0,
     },
+  });
+
+  if (!channels.length) {
+    // Nothing configured is not worth retrying; real failures are.
+    if (errors.length) throw new Error(`Follow-up reminder not delivered: ${errors.join("; ")}`);
+    console.warn(`[Dispatch] No reminder channel configured for match ${match.id}`);
+  }
+}
+
+// ── Scraper failure alert (admin) ─────────────────────────────────────────────
+async function handleScraperAlert(data: SendScraperAlertJob) {
+  const adminEmail = process.env.ADMIN_EMAIL;
+  if (!adminEmail || !process.env.NOTIFICATION_SERVICE_URL || !process.env.NOTIFICATION_SERVICE_API_KEY) {
+    console.error(
+      `[Dispatch] Scraper ${data.scraperConfigId} failed ${data.consecutiveFails} times; admin email not configured (ADMIN_EMAIL / Notification Service)`
+    );
+    return;
+  }
+  const scraper = await db.scraperConfig.findUnique({
+    where: { id: data.scraperConfigId },
+    select: { label: true, adapterType: true, sourceUrl: true },
+  });
+  if (!scraper) return;
+
+  const adminUrl = new URL("/admin/scrapers", process.env.APP_URL ?? process.env.NEXTAUTH_URL ?? "http://localhost:3000").toString();
+  await sendTemplatedNotification({
+    recipient: adminEmail,
+    templateId: process.env.NOTIFICATION_SERVICE_SCRAPER_ALERT_TEMPLATE ?? "openjobpulse-scraper-alert",
+    payloadData: {
+      scraperLabel: scraper.label,
+      adapterType: scraper.adapterType,
+      sourceUrl: scraper.sourceUrl,
+      consecutiveFails: data.consecutiveFails,
+      lastError: data.lastError.slice(0, 500),
+      adminUrl,
+    },
+    // One alert per failure streak: a new streak starts after a success.
+    idempotencyKey: `openjobpulse:scraper-alert:${data.scraperConfigId}:${data.consecutiveFails}:${new Date().toISOString().slice(0, 10)}`,
   });
 }
 

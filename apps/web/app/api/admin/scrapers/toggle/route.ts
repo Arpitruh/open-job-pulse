@@ -22,6 +22,18 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Invalid input" }, { status: 400 });
   }
 
+  // Only approved sources may run; pending or rejected proposals go through review.
+  if (body.enabled) {
+    const scraper = await db.scraperConfig.findUnique({
+      where: { id: body.scraperId },
+      select: { approvalStatus: true },
+    });
+    if (!scraper) return NextResponse.json({ error: "Scraper not found" }, { status: 404 });
+    if (scraper.approvalStatus !== "APPROVED") {
+      return NextResponse.json({ error: "Approve this source before enabling it" }, { status: 409 });
+    }
+  }
+
   await db.$transaction([
     db.scraperConfig.update({
       where: { id: body.scraperId },
@@ -38,4 +50,4 @@ export async function POST(req: NextRequest) {
   ]);
 
   return NextResponse.json({ success: true });
-}
+}

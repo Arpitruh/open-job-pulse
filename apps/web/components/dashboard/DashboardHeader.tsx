@@ -12,6 +12,20 @@ interface Props {
     trialDaysLeft: number | null;
   };
   creditBalance: number;
+  /** Set for free-tier users: matches received this rolling week and the cap. */
+  freeTier: { used: number; limit: number } | null;
+}
+
+function FreeTierBadge({ used, limit }: { used: number; limit: number }) {
+  const atLimit = used >= limit;
+  return (
+    <Link href="/settings/billing" title="Free plan: new matches are capped each rolling week. Upgrade for unlimited matching.">
+      <Badge variant={atLimit ? "warning" : "default"} className="cursor-pointer hover:opacity-80 gap-1.5">
+        {atLimit ? <AlertTriangle className="w-3 h-3" /> : <Zap className="w-3 h-3" />}
+        Free plan · {Math.min(used, limit)}/{limit} matches this week
+      </Badge>
+    </Link>
+  );
 }
 
 function SubscriptionBadge({ status, planName, trialDaysLeft }: Props["subscription"]) {
@@ -56,11 +70,14 @@ function SubscriptionBadge({ status, planName, trialDaysLeft }: Props["subscript
   return null;
 }
 
-export default function DashboardHeader({ user, subscription, creditBalance }: Props) {
+export default function DashboardHeader({ user, subscription, creditBalance, freeTier }: Props) {
   return (
     <header className="bg-white border-b border-gray-200 px-6 py-3.5 flex items-center justify-between flex-shrink-0">
       {/* Left — subscription status */}
-      <SubscriptionBadge {...subscription} />
+      <div className="flex items-center gap-2">
+        <SubscriptionBadge {...subscription} />
+        {freeTier && <FreeTierBadge {...freeTier} />}
+      </div>
 
       {/* Right — credits + user */}
       <div className="flex items-center gap-4">
@@ -92,4 +109,4 @@ export default function DashboardHeader({ user, subscription, creditBalance }: P
       </div>
     </header>
   );
-}
+}

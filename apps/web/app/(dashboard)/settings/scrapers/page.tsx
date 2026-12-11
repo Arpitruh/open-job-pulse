@@ -31,6 +31,8 @@ export default async function ScrapersPage() {
     lastRunStatus: s.lastRunStatus,
     jobsIngested: s.jobsIngested,
     consecutiveFails: s.consecutiveFails,
+    approvalStatus: s.approvalStatus,
+    reviewNote: s.reviewNote,
   }));
 
   return (
@@ -39,4 +41,4 @@ export default async function ScrapersPage() {
       workspaceId={workspace?.workspaceId ?? null}
     />
   );
-}
+}
