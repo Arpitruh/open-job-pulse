@@ -60,42 +60,25 @@ and retries. OpenJobPulse's BullMQ worker retries submission failures.
   `delivered: false`. It is **not** proof of email delivery.
 - No fallback to Resend is used for digests; provider configuration errors
   should surface rather than silently selecting a paid transport.
-- Email digests, welcome events and password resets use Notification Service.
-  Telegram and existing app-specific webhooks remain unchanged. Other
-  transactional emails require separately defined templates and integration.
+- Job-match digests, registration welcome events and configured password resets use Notification Service. Telegram and existing app-specific webhooks remain unchanged.
 - The worker needs to be hosted continuously; Vercel's web deployment does
   not run these BullMQ consumers.
 
-## Account emails (separate rollout)
+## Password recovery (web application)
 
-Account registration calls `POST /api/v1/notifications/events/user.registered`
-after the database transaction commits. For this to send, configure the
-`openjobpulse` application in Notification Service: a published welcome
-template, `dashboardUrl`, and `welcomeEnabled`. Failures are logged but do
-not prevent users from signing up.
+The password-reset endpoint can use the same Notification Service, but it needs
+a separately scoped credential in the web server's Vercel environment. Publish
+an OpenJobPulse email template with slug `openjobpulse-password-reset` and
+required variables `resetUrl` and `expiryMinutes`. Use an HTML link to
+`{{resetUrl}}` and instruct the recipient that the link expires in 15 minutes.
+Set `NOTIFICATION_SERVICE_URL` and `NOTIFICATION_SERVICE_API_KEY` on the web
+deployment; optionally override the slug with
+`NOTIFICATION_SERVICE_PASSWORD_RESET_TEMPLATE`. Until both settings are
+supplied, the existing Resend configuration remains the mail transport.
+Test delivery before production rollout: the provider's queued status is not
+proof of email delivery. Links retain their existing HMAC and password-hash
+binding. Notification requests expire with the reset token.
 
-Password recovery calls `POST /api/v1/notifications/send` with the
-`openjobpulse-password-reset` template and the variables `resetUrl` and
-`expiryMinutes`. Suggested template:
+## Registration welcome email
 
-```html
-<h2>Reset your OpenJobPulse password</h2>
-<p>Use this link within {{expiryMinutes}} minutes:</p>
-<p><a href="{{resetUrl}}">Reset password</a></p>
-<p>If you did not request this, you can ignore this message.</p>
-```
-
-Required variables: `resetUrl`, `expiryMinutes`.
-Suggested subject: `Reset your OpenJobPulse password`.
-Publish the template in the OpenJobPulse application. The token remains
-HMAC signed and single-use (invalidated by password-hash change).
-
-The **Vercel web app** needs the same server-only
-`NOTIFICATION_SERVICE_URL` and `NOTIFICATION_SERVICE_API_KEY` as the worker.
-Set `NOTIFICATION_SERVICE_PASSWORD_RESET_TEMPLATE` only when using a
-different template slug.
-
-**Do not deploy the account-email switch until the application credential and
-password-reset template are configured and a test reset is received.** The
-account-email PR deliberately stays separate from the already merged digest
-integration, so the existing reset flow can remain available during rollout.
+After account creation commits, the web application calls `POST /api/v1/notifications/events/user.registered` with `userId`, `email` and `name`. Configure a published welcome template, `dashboardUrl` and `welcomeEnabled` for the OpenJobPulse application. Welcome delivery failure does not roll back registration. Verify a real welcome email and password reset before rollout. The existing Resend fallback for recovery is retained.

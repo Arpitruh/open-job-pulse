@@ -111,13 +111,12 @@ export async function POST(req: NextRequest) {
       return newUser;
     });
 
-    // Welcome email is optional. Its failure must never roll back registration.
-    // Notification Service decides whether this application's welcome template is enabled.
+    // Welcome notification runs only after the account transaction commits.
     if (isNotificationServiceConfigured()) {
       try {
         await sendRegistrationWelcomeEvent(user.id, user.email, fullName);
-      } catch (error) {
-        console.error("[Register] Welcome notification was not accepted:", error);
+      } catch {
+        console.error("[Register] Welcome notification was not accepted");
       }
     }
 
@@ -125,7 +124,7 @@ export async function POST(req: NextRequest) {
       {
         success: true,
         userId: user.id,
-        nextStep: "/dashboard",
+        nextStep: "/onboarding/verify-phone",
       },
       { status: 201 }
     );

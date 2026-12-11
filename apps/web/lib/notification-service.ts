@@ -36,16 +36,6 @@ async function submit(path: string, body: unknown): Promise<Accepted | { status:
   return result as Accepted;
 }
 
-export async function sendPasswordResetEmail(email: string, resetUrl: string, idempotencyKey: string) {
-  return submit("/api/v1/notifications/send", {
-    recipient: email,
-    channel: "email",
-    templateId: process.env.NOTIFICATION_SERVICE_PASSWORD_RESET_TEMPLATE ?? "openjobpulse-password-reset",
-    payloadData: { resetUrl, expiryMinutes: 15 },
-    idempotencyKey,
-  });
-}
-
 export async function sendRegistrationWelcomeEvent(userId: string, email: string, name: string) {
   return submit("/api/v1/notifications/events/user.registered", { userId, email, name });
 }
