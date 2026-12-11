@@ -4,7 +4,7 @@ import { db } from "@ojp/db";
 import { redirect } from "next/navigation";
 import { Briefcase, Send, Users, Trophy, Zap, ArrowRight, Clock, AlertTriangle } from "lucide-react";
 import Link from "next/link";
-import PulseDepthArt from "@/components/ui/PulseDepthArt";
+import PulseColorField from "@/components/ui/PulseColorField";
 import { daysUntil } from "@/lib/utils";
 import { formatDistanceToNow } from "date-fns";
 
@@ -38,7 +38,7 @@ export default async function DashboardPage() {
 
   return (
     <div className="max-w-6xl mx-auto space-y-6 pulse-overview">
-      <section className="pulse-hero"><div className="pulse-hero-copy"><p className="pulse-hero-eyebrow">Career workspace</p><h1>Your next move starts here.</h1><p>Explore relevant opportunities, track applications and turn your skills into your next career step.</p><Link href="/discover" className="pulse-hero-action">Discover jobs <ArrowRight size={16}/></Link></div><PulseDepthArt/></section>
+      <section className="pulse-hero pulse-hero-color"><PulseColorField/><div className="pulse-hero-copy"><p className="pulse-hero-eyebrow">Career workspace</p><h1>Your next move starts here.</h1><p>Explore relevant opportunities, track applications and turn your skills into your next career step.</p><Link href="/discover" className="pulse-hero-action">Discover jobs <ArrowRight size={16}/></Link></div><div className="pulse-hero-mark" aria-hidden="true">✳</div></section>
       {isAdmin && <div className="rounded-xl border border-purple-200 bg-purple-50 p-5 flex flex-wrap items-center justify-between gap-3"><div><p className="text-xs font-semibold uppercase tracking-wide text-purple-700">Administrator</p><h2 className="text-lg font-bold text-gray-900">Full platform access</h2><p className="text-sm text-purple-800">Unlimited application credits and job matching.</p></div><Link href="/admin" className="rounded-lg bg-purple-600 px-4 py-2 text-sm font-medium text-white">Open Admin Console</Link></div>}
       {!isAdmin && subscription?.status === "TRIALING" && trialDaysLeft !== null && trialDaysLeft <= 3 && (
         <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 flex items-center justify-between">

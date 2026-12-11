@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { signIn } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { Loader2, BriefcaseBusiness } from "lucide-react";
+import { Loader2 } from "lucide-react";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -65,14 +65,9 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100 flex items-center justify-center p-4">
-      <div className="bg-white rounded-2xl shadow-xl w-full max-w-md p-8">
-        <div className="flex items-center gap-2 mb-8">
-          <div className="w-9 h-9 bg-blue-600 rounded-lg flex items-center justify-center">
-            <BriefcaseBusiness className="w-5 h-5 text-white" />
-          </div>
-          <span className="font-bold text-xl text-gray-900">OpenJobPulse</span>
-        </div>
+    <div className="pulse-auth-form-wrap">
+      <div className="pulse-auth-form">
+        
 
         <h1 className="text-2xl font-bold text-gray-900 mb-1">Welcome back</h1>
         <p className="text-gray-500 text-sm mb-6">Sign in to your account</p>
@@ -119,7 +114,7 @@ export default function LoginPage() {
               Email
             </label>
             <input
-              type="email"
+              type="email" autoComplete="email"
               required
               placeholder="alex@company.com"
               value={form.email}
@@ -132,7 +127,7 @@ export default function LoginPage() {
               Password
             </label>
             <input
-              type="password"
+              type="password" autoComplete="current-password"
               required
               value={form.password}
               onChange={(e) => setForm({ ...form, password: e.target.value })}
