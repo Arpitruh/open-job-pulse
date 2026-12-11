@@ -208,6 +208,17 @@ model BlockedIdentity {
   @@map("blocked_identities")
 }
 
+// Fixed-window API rate-limit counters (key = HMAC of scope + subject, so no
+// raw IPs or user ids are stored). Expired rows are purged by the worker.
+model ApiRateBucket {
+  key       String   @id
+  count     Int
+  expiresAt DateTime
+
+  @@index([expiresAt])
+  @@map("api_rate_buckets")
+}
+
 model OtpAttempt {
   id          String    @id @default(cuid())
   phoneNumber String    @unique

@@ -118,6 +118,16 @@ cron.schedule("0 3 * * *", async () => {
   console.log(`[Scheduler] Data retention: deleted ${deleted.count} old listings`);
 });
 
+// ── Purge expired API rate-limit buckets: daily at 3:30am UTC ────────────────
+cron.schedule("30 3 * * *", async () => {
+  try {
+    const { count } = await db.apiRateBucket.deleteMany({ where: { expiresAt: { lt: new Date() } } });
+    if (count) console.log(`[Scheduler] Purged ${count} expired rate-limit buckets`);
+  } catch (error) {
+    console.error("[Scheduler] Rate-limit bucket purge failed:", error);
+  }
+});
+
 // ── Follow-up reminders: every 5 minutes ──────────────────────────────────────
 // Each due reminder is claimed (followUpSentAt set) with a conditional update
 // before it is queued, so overlapping runs or several workers never send the
