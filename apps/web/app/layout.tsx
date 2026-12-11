@@ -23,6 +23,7 @@ export default function RootLayout({
   return (
     <html lang="en" suppressHydrationWarning>
       <body className={inter.className}>
+        <noscript><style>{".pulse-startup-dialog{display:none!important}"}</style></noscript>
         <CrystalThemeSync/>
         <PulseMotionProvider>{children}<StartupLogo/></PulseMotionProvider>
         <Toaster position="top-right" richColors />
