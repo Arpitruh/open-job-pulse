@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Open Job Pulse">
+  <rect width="64" height="64" rx="16" fill="#2563EB"/>
+  <path d="M22 21v-3a3 3 0 0 1 3-3h14a3 3 0 0 1 3 3v3" fill="none" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round"/>
+  <rect x="11" y="21" width="42" height="29" rx="7" fill="none" stroke="#FFFFFF" stroke-width="4"/>
+  <path d="M6 36h12l4-8 6 15 6-19 5 12h19" fill="none" stroke="#2563EB" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M6 36h12l4-8 6 15 6-19 5 12h19" fill="none" stroke="#34D399" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
